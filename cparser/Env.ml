@@ -95,6 +95,9 @@ module StampSet =
 
 type t = {
   env_scope: int;
+  env_block: int;           (* the stamp of the first identifier created
+                               after the file scope was left;
+                               [max_int] in file scope *)
   env_linkage: StampSet.t;  (* the identifiers declared with linkage
                                in the current block scope *)
   env_ident: ident_info IdentMap.t;
@@ -105,6 +108,7 @@ type t = {
 
 let empty = {
   env_scope = 0;
+  env_block = max_int;
   env_linkage = StampSet.empty;
   env_ident = IdentMap.empty;
   env_tag = IdentMap.empty;
@@ -115,7 +119,9 @@ let empty = {
 (* Enter a new scope. *)
 
 let new_scope env =
-  { env with env_scope = !gensym + 1; env_linkage = StampSet.empty }
+  { env with env_scope = !gensym + 1;
+             env_block = min env.env_block (!gensym + 1);
+             env_linkage = StampSet.empty }
 
 (* The identifiers declared with internal or external linkage in the
    current block scope are recorded in [env_linkage].  Such a
@@ -128,6 +134,12 @@ let declared_with_linkage env id = StampSet.mem id.stamp env.env_linkage
 
 let in_current_scope env id =
   id.stamp >= env.env_scope || declared_with_linkage env id
+
+(* A typedef name is declared at file scope or in a block.  In the
+   second case, and as long as the block is not left, its identifier
+   was created after the file scope was left. *)
+
+let typedef_of_block env id = id.stamp >= env.env_block
 
 (* Looking up things by source name *)
 
@@ -303,6 +315,7 @@ let add_enum env id info =
 
 let add_types env_old env_new =
   { env_new with env_ident = env_old.env_ident;env_scope = env_old.env_scope;
+                 env_block = env_old.env_block;
                  env_linkage = env_old.env_linkage;}
 
 (* Move a scope from one environment to another.
@@ -330,6 +343,7 @@ let rebase_scope env_base env_inner env_outer =
           else m)
         m_inner m_outer in
     { env_scope = env_inner.env_scope;
+      env_block = env_inner.env_block;
       env_linkage = env_inner.env_linkage;
       env_ident =
         rebase env_base.env_ident env_inner.env_ident env_outer.env_ident;

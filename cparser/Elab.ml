@@ -93,6 +93,45 @@ let add_global_define loc name =
 let is_global_defined name =
   StringSet.mem name !global_defines
 
+(* The type of a declaration with linkage, as [top_environment] records it.
+
+   A declaration with internal or external linkage that appears in a
+   block denotes an object or a function that other declarations of the
+   translation unit denote as well (section 6.2.2).  The declarations
+   of the same identifier that follow, in other blocks or at file
+   scope, are checked against its type and combined with it (section
+   6.2.7), in their own environments, which lack the typedef names of
+   the block.  A typedef name is a synonym for the type it is defined
+   as (section 6.7.7 paragraph 3): [file_scope_type env ty] is the type
+   [ty] where every typedef name declared in a block is replaced by its
+   definition.  The typedef names that remain are declared at file
+   scope, so the result has one meaning in the rest of the unit.
+
+   A structure, union or enumeration type declared in a block has no
+   other name than its tag, which remains.  Two types are compared by
+   the identity of their tags, without the environment. *)
+
+let rec file_scope_type env ty =
+  match ty with
+  | TVoid _ | TInt _ | TFloat _ | TStruct _ | TUnion _ | TEnum _ ->
+      ty
+  | TPtr(ty1, a) ->
+      TPtr(file_scope_type env ty1, a)
+  | TArray(ty1, sz, a) ->
+      TArray(file_scope_type env ty1, sz, a)
+  | TFun(res, params, vararg, a) ->
+      let params' =
+        match params with
+        | None -> None
+        | Some l ->
+            Some (List.map (fun (id, ty) -> (id, file_scope_type env ty)) l) in
+      TFun(file_scope_type env res, params', vararg, a)
+  | TNamed(id, a) ->
+      if Env.typedef_of_block env id then
+        file_scope_type env (add_attributes_type a (Env.find_typedef env id))
+      else
+        ty
+
 (* Emit a top-level declaration.  [emit_elab_at] takes the location of
    the declaration in the elaborated program, [emit_elab] the location
    of a construct of the parse tree. *)
@@ -104,7 +143,8 @@ let emit_elab_at ?(debuginfo = true) ?(linkage = false) env loc td =
   if linkage then begin
     match td with
     | Gdecl(sto, id, ty, init) ->
-        top_environment := Env.add_ident !top_environment id sto ty
+        top_environment :=
+          Env.add_ident !top_environment id sto (file_scope_type env ty)
     | Gfundef f ->
         top_environment :=
           Env.add_ident !top_environment f.fd_name f.fd_storage (fundef_typ f)
@@ -144,9 +184,9 @@ let reset() = top_declarations := []; top_environment := Env.empty; global_defin
 let complete_tentative_definitions env =
   (* The type [ty] if it is an array type, with the typedef names at its
      head unrolled.  [env] lacks the typedefs of blocks.  Such a typedef
-     can head the type of a function declared in a block and the type
-     that an erroneous declaration gives to an object: none of them is
-     the type of a tentative definition to complete. *)
+     can head the type that [top_declarations] holds for a function
+     declared in a block: this is not the type of a tentative definition
+     to complete. *)
   let array_type ty =
     match unroll env ty with
     | TArray _ as ty' -> Some ty'
