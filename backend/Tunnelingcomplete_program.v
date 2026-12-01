@@ -8,10 +8,6 @@
   branch.  The entry point of the image is the representative of the
   entry point.  Each clause of the predicate of LTL holds of the image
   of a function because it holds of the function:
-  - a node that the entry point of the image reaches is reached by
-    the entry point of the function; the image has a block at the
-    nodes where the function has one, and the image of a terminator
-    is a terminator;
   - an instruction of the image in Linear of the image is an
     instruction of the image in Linear of the function, or that
     instruction with other labels, or a branch in the place of a
@@ -31,42 +27,6 @@ Require Import Completeness_transform.
 Require Import CleanupLabelscomplete Tunnelingcomplete.
 Require Import Tunneling.
 Require Import Tunnelingcomplete_support.
-
-(** * Control flow *)
-
-(** A node that the entry point of the image reaches is reached by
-  the entry point of the function. *)
-
-Lemma tunnel_function_reachable:
-  forall f pc, reachable (tunnel_function f) pc -> reachable f pc.
-Proof.
-  intros f pc REACH. induction REACH as [ | pc tb s REACH IH CODE SUCC].
-- rewrite tunnel_function_entrypoint. apply repr_reachable. apply reachable_entry.
-- apply tunnel_function_code_inv in CODE. destruct CODE as (b & CODE & E). subst tb.
-  apply successors_block_tunnel in SUCC. destruct SUCC as (s0 & SUCC & E). subst s.
-  apply repr_reachable. apply reachable_succ with pc b; auto.
-Qed.
-
-Lemma tunnel_function_reachable_nodes_have_blocks:
-  forall f,
-  reachable_nodes_have_blocks f -> reachable_nodes_have_blocks (tunnel_function f).
-Proof.
-  intros f HB pc REACH.
-  destruct (HB pc (tunnel_function_reachable f pc REACH)) as (b & CODE).
-  exists (tunnel_block (record_gotos f) b). apply tunnel_function_code_at; auto.
-Qed.
-
-Lemma tunnel_function_reachable_blocks_terminated:
-  forall f,
-  reachable_blocks_terminated f -> reachable_blocks_terminated (tunnel_function f).
-Proof.
-  intros f HT pc tb REACH CODE.
-  apply tunnel_function_code_inv in CODE. destruct CODE as (b & CODE & E). subst tb.
-  destruct (HT pc b (tunnel_function_reachable f pc REACH) CODE) as (i & IN & TERM).
-  exists (tunnel_instr (record_gotos f) i). split.
-- unfold tunnel_block. apply in_map; auto.
-- rewrite is_terminator_tunnel; auto.
-Qed.
 
 (** * Typing *)
 
@@ -326,9 +286,7 @@ Lemma tunnel_function_wf:
   Tunnelingcomplete.wf_function f ->
   Tunnelingcomplete.wf_function (tunnel_function f).
 Proof.
-  intros f (HB & HT & WT & FB & IW & SZ & DB).
-  split. apply tunnel_function_reachable_nodes_have_blocks; auto.
-  split. apply tunnel_function_reachable_blocks_terminated; auto.
+  intros f (WT & FB & IW & SZ & DB).
   split. apply tunnel_function_code_well_typed; auto.
   split. apply tunnel_function_frame_bounded; auto.
   split. apply tunnel_function_instrs_well_formed; auto.

@@ -10,26 +10,15 @@ Require Import CleanupLabelscomplete.
 
 (** * Well-formed LTL programs *)
 
-(** LTL has no typing judgment.  Besides two clauses on the control
-  flow, the predicate of well-formedness of LTL is stated on the image
-  in Linear of the instructions of every block up to its first
-  terminator.  On this image it reuses the type-checker of Linear
-  ([Lineartyping.wt_function]), the layout of the stack frame
-  ([Stacklayout.make_env] of [Bounds.function_bounds]) and the
-  conditions under which [Asmgen] translates the Mach instruction that
-  [Stacking] produces from a Linear instruction. *)
+(** LTL has no typing judgment.  The predicate of well-formedness of
+  LTL is stated on the image in Linear of the instructions of every
+  block up to its first terminator.  On this image it reuses the
+  type-checker of Linear ([Lineartyping.wt_function]), the layout of
+  the stack frame ([Stacklayout.make_env] of [Bounds.function_bounds])
+  and the conditions under which [Asmgen] translates the Mach
+  instruction that [Stacking] produces from a Linear instruction. *)
 
 (** ** Control flow *)
-
-(** The nodes that the entry point reaches through [successors_block].
-  A reachable node may have no block. *)
-
-Inductive reachable (f: function) : node -> Prop :=
-  | reachable_entry:
-      reachable f f.(fn_entrypoint)
-  | reachable_succ: forall pc b s,
-      reachable f pc -> f.(fn_code)!pc = Some b -> In s (successors_block b) ->
-      reachable f s.
 
 (** The instructions that end a block.  [successors_block] and
   [Linearize] read no instruction of a block after the first of them. *)
@@ -125,22 +114,10 @@ Definition ltl_size (f: function) : Z :=
 
 (** ** Functions and programs *)
 
-(** The clauses of the predicate.  The first two range over the
-  reachable nodes.  The others range over the instructions of every
-  block up to its first terminator: the enumeration that [Linearize]
-  accepts may list a node that is not reachable, and [Linearize] then
-  emits these instructions of its block. *)
-
-(** Needed by [Linearize]: [enumerate_aux] reads the block of every node it reaches. *)
-
-Definition reachable_nodes_have_blocks (f: function) : Prop :=
-  forall pc, reachable f pc -> exists b, f.(fn_code)!pc = Some b.
-
-(** Needed by [Linearize]: [enumerate_aux] reads every such block up to a terminator. *)
-
-Definition reachable_blocks_terminated (f: function) : Prop :=
-  forall pc b, reachable f pc -> f.(fn_code)!pc = Some b ->
-  exists i, In i b /\ is_terminator i = true.
+(** The clauses of the predicate.  They range over the instructions of
+  every block up to its first terminator: the enumeration that
+  [Linearize] uses may list a node that the entry point does not
+  reach, and [Linearize] then emits these instructions of its block. *)
 
 (** Needed by [Stacking]: the Linear code passes [Lineartyping.wt_function]. *)
 
@@ -172,9 +149,7 @@ Definition debug_analysis_bounded (f: function) : Prop :=
 (** Well-formed functions and programs. *)
 
 Definition wf_function (f: function) : Prop :=
-  reachable_nodes_have_blocks f
-  /\ reachable_blocks_terminated f
-  /\ code_well_typed f
+  code_well_typed f
   /\ frame_bounded f
   /\ instrs_well_formed f
   /\ code_size_bounded f
