@@ -79,6 +79,10 @@ val add_enum : t -> C.ident -> enum_info -> t
 
 val add_types : t -> t -> t
 
+(* [rebase_scope env_base env_inner env_outer] is [env_outer] with the
+   new scope and the bindings that [env_inner] adds to [env_base] *)
+val rebase_scope : t -> t -> t -> t
+
 (* Initial environment describing the builtin types and functions *)
 
 val initial: unit -> t
