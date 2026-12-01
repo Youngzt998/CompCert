@@ -226,6 +226,7 @@ Code generation options: (use -fno-<opt> to turn off -f<opt>)
   -dasm          Save generated assembly in <file>.s
   -dall          Save all generated intermediate files in <file>.<ext>
   -sdump         Save info for post-linking validation in <file>.json
+  -fcheck-wf     Check that the generated CompCert C is well formed [off]
 |} ^
   general_help ^
   warning_help ^
@@ -367,6 +368,7 @@ let cmdline_actions =
   Exact "-sdump", Set option_sdump;
   Exact "-sdump-suffix", String (fun s -> option_sdump := true; sdump_suffix:= s);
   Exact "-sdump-folder", String (fun s -> AsmToJSON.sdump_folder := s);] @
+  f_opt "check-wf" option_fcheckwf @
 (* General options *)
    general_options @
 (* Diagnostic options *)

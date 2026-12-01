@@ -102,6 +102,16 @@ let parse_c_file sourcename ifile =
   let csyntax = Timing.time "CompCert C generation" C2C.convertProgram ast in
   (* Save CompCert C AST if requested *)
   PrintCsyntax.print_if csyntax;
+  (* Check the well-formedness of the CompCert C AST if requested.
+     In interpreter mode, the AST is given to no compilation pass
+     and the check is skipped. *)
+  if !option_fcheckwf && not !option_interp then begin
+    match Timing.time "Well-formedness check" Cwfcheck.check_program csyntax with
+    | Errors.OK () -> ()
+    | Errors.Error msg ->
+        Diagnostics.fatal_error (Diagnostics.file_loc sourcename)
+          "the CompCert C program is not well formed: %a" print_error msg
+  end;
   csyntax
 
 let init () =
