@@ -738,25 +738,24 @@ Qed.
 
 (** ** Preservation of a property over solutions *)
 
-Theorem fixpoint_invariant:
-  forall ep ev
-    (P: L.t -> Prop)
+(** A property that holds for [L.bot], that is preserved by [L.lub]
+  and by [transf], and that holds for the values of the initial state
+  also holds for the result of the iteration. *)
+
+Theorem fixpoint_from_invariant:
+  forall (P: L.t -> Prop)
     (P_bot: P L.bot)
     (P_lub: forall x y, P x -> P y -> P (L.lub x y))
     (P_transf: forall pc instr x, code!pc = Some instr -> P x -> P (transf pc x))
-    (P_entrypoint: P ev)
+    start
+    (P_start: forall n, P (abstr_value n start))
     res pc,
-  fixpoint ep ev = Some res ->
+  fixpoint_from start = Some res ->
   P res!!pc.
 Proof.
   intros.
   set (inv := fun st => forall x, P (abstr_value x st)).
-  assert (inv (start_state ep ev)).
-  {
-    red; simpl; intros. unfold abstr_value, start_state; simpl.
-    rewrite PTree.gsspec. rewrite PTree.gempty.
-    destruct (peq x ep). auto. auto.
-  }
+  assert (inv start) by exact P_start.
   assert (forall st v n, inv st -> P v -> inv (propagate_succ st v n)).
   {
     unfold inv, propagate_succ. intros.
@@ -785,10 +784,42 @@ Proof.
     apply H2. apply IHsteps; auto. eapply P_transf; eauto. apply IHsteps; auto.
     apply IHsteps; auto.
   }
-  unfold fixpoint in H. exploit fixpoint_from_charact; eauto.
+  exploit fixpoint_from_charact; eauto.
   intros (st & STEPS & PICK & RES).
   replace (res!!pc) with (abstr_value pc st). eapply H3; eauto.
   rewrite RES; auto.
+Qed.
+
+Theorem fixpoint_invariant:
+  forall ep ev
+    (P: L.t -> Prop)
+    (P_bot: P L.bot)
+    (P_lub: forall x y, P x -> P y -> P (L.lub x y))
+    (P_transf: forall pc instr x, code!pc = Some instr -> P x -> P (transf pc x))
+    (P_entrypoint: P ev)
+    res pc,
+  fixpoint ep ev = Some res ->
+  P res!!pc.
+Proof.
+  intros. unfold fixpoint in H.
+  apply fixpoint_from_invariant with (start := start_state ep ev); auto.
+  intros. unfold abstr_value, start_state; simpl.
+  rewrite PTree.gsspec. rewrite PTree.gempty.
+  destruct (peq n ep). auto. auto.
+Qed.
+
+Theorem fixpoint_nodeset_invariant:
+  forall enodes
+    (P: L.t -> Prop)
+    (P_bot: P L.bot)
+    (P_lub: forall x y, P x -> P y -> P (L.lub x y))
+    (P_transf: forall pc instr x, code!pc = Some instr -> P x -> P (transf pc x))
+    res pc,
+  fixpoint_nodeset enodes = Some res ->
+  P res!!pc.
+Proof.
+  intros. unfold fixpoint_nodeset in H.
+  apply fixpoint_from_invariant with (start := start_state_nodeset enodes); auto.
 Qed.
 
 End Kildall.
@@ -914,6 +945,19 @@ Module Type BACKWARD_DATAFLOW_SOLVER.
     code!n = Some instr -> In s (successors instr) ->
     (forall n a, code!n = None -> L.eq (transf n a) L.bot) ->
     L.ge res!!n (transf s res!!s).
+
+  (** The [fixpoint_invariant] theorem shows that a property that holds
+    for [L.bot] and that is preserved by [L.lub] and by [transf] at
+    every program point also holds for the returned solution, if any. *)
+
+  Axiom fixpoint_invariant:
+    forall A (code: PTree.t A) successors transf (P: L.t -> Prop),
+    P L.bot ->
+    (forall x y, P x -> P y -> P (L.lub x y)) ->
+    (forall pc x, P x -> P (transf pc x)) ->
+    forall res pc,
+    fixpoint code successors transf = Some res ->
+    P res!!pc.
 
   (** [fixpoint_allnodes] is a variant of [fixpoint], less algorithmically
     efficient, but correct without any hypothesis on the transfer function. *)
@@ -1049,6 +1093,23 @@ Proof.
   unfold fixpoint in H. eapply DS.fixpoint_nodeset_solution; eauto.
 - apply L.ge_trans with L.bot. apply L.ge_bot.
   apply L.ge_refl. apply L.eq_sym. auto.
+Qed.
+
+(** The nodes of the reversed graph are the successors of the nodes of
+  [code]; they need not be nodes of [code].  The preservation of [P]
+  by [transf] is therefore assumed at every program point. *)
+
+Theorem fixpoint_invariant:
+  forall (P: L.t -> Prop),
+  P L.bot ->
+  (forall x y, P x -> P y -> P (L.lub x y)) ->
+  (forall pc x, P x -> P (transf pc x)) ->
+  forall res pc,
+  fixpoint = Some res ->
+  P res!!pc.
+Proof.
+  intros. unfold fixpoint in H2.
+  eapply DS.fixpoint_nodeset_invariant; eauto.
 Qed.
 
 (** The alternate solver that starts with all nodes of the CFG instead
