@@ -53,6 +53,10 @@ val in_current_scope : t -> C.ident -> bool
    in the current block scope, see [add_ident_with_linkage] *)
 val declared_with_linkage : t -> C.ident -> bool
 
+(* Whether the typedef name, which the environment binds, was declared
+   in a block.  Otherwise it was declared at file scope or is built in. *)
+val typedef_of_block : t -> C.ident -> bool
+
 val lookup_ident : t -> string -> C.ident * ident_info
 val lookup_struct : t -> string -> C.ident * composite_info
 val lookup_union : t -> string -> C.ident * composite_info
