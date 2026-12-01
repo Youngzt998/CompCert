@@ -9,7 +9,7 @@
   proof follows the compiler in three parts: the passes from CompCert
   C to RTL, the passes over RTL, and the passes from RTL to Asm.  The
   predicate between the parts is the predicate of RTL joined with the
-  limits for the budget [RTLlimits.size_budget].  The proof uses the
+  limits for the budget [RTLsize.size_budget].  The proof uses the
   completeness theorems of the seven passes over RTL, the composed
   theorems of [Compilercomplete_front] on the six passes from CompCert
   C to RTL and of [Compilercomplete_back] on the six passes from LTL

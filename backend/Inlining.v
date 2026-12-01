@@ -15,6 +15,7 @@
 Require Import Coqlib Wfsimpl Maps Errors Integers.
 Require Import AST Linking.
 Require Import Op Registers RTL.
+Require Import RTLsize.
 
 (** ** Environment of inlinable functions *)
 
@@ -539,7 +540,7 @@ Local Open Scope string_scope.
   [Ptrofs.max_signed], so the test below fails only if the stack block
   of [f] itself reaches [Ptrofs.max_unsigned]. *)
 
-Definition transf_function (fenv: funenv) (f: function) : Errors.res function :=
+Definition build_function (fenv: funenv) (f: function) : Errors.res function :=
   let '(R ctx s _) := expand_function fenv f initstate in
   if zlt s.(st_stksize) Ptrofs.max_unsigned then
     OK (mkfunction f.(fn_sig)
@@ -549,6 +550,24 @@ Definition transf_function (fenv: funenv) (f: function) : Errors.res function :=
                    (spc ctx f.(fn_entrypoint)))
   else
     Error(msg "Inlining: stack too big").
+
+(** Inlining can also multiply the size of a function: each expanded
+  call adds a copy of the body of the function called.  The passes
+  that follow register allocation fail on a function that is too
+  large, and [RTLsize.wf_size] at the budget [RTLsize.size_budget] is
+  the bound on the size of a function that they need.  The function
+  built with the environment [fenv] is returned if it satisfies this
+  bound.  Otherwise the function is built again with the empty
+  environment, which expands no call: each instruction of [f] is then
+  copied at its own node, and the function built has the size of [f]. *)
+
+Definition transf_function (fenv: funenv) (f: function) : Errors.res function :=
+  match build_function fenv f with
+  | OK f' =>
+      if wf_size_dec size_budget f' then OK f'
+      else build_function (PTree.empty function) f
+  | Error e => Error e
+  end.
 
 Definition transf_fundef (fenv: funenv) (fd: fundef) : Errors.res fundef :=
   AST.transf_partial_fundef (transf_function fenv) fd.

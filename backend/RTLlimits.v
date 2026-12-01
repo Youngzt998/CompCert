@@ -1,7 +1,8 @@
 (** Limits of the back end: a predicate on RTL programs. *)
 
-Require Import Coqlib Maps Errors AST Iteration RTL.
+Require Import Coqlib Maps Errors AST RTL.
 Require Tailcallcomplete.
+Require Export RTLsize.
 
 (** The passes that follow register allocation fail on a function that
   is too large: [Stacking] tests the size of the stack frame, [Asmgen]
@@ -24,65 +25,31 @@ Require Tailcallcomplete.
 
 (** * The size of a function *)
 
-(** The weight of an instruction: one plus the larger of four and the
-  number of registers that the instruction reads.  [CSE] replaces the
-  arguments of an operation, of an addressing mode or of a condition
-  by the arguments of the operation that computes one of them.  In a
-  well-typed function the instruction that it builds reads at most
-  four registers, so the floor of four keeps this replacement from
-  increasing the weight. *)
+(** [RTLsize], which this file exports, defines the size of a function
+  ([function_size]), the number of its debug variables
+  ([debug_var_count]), the clause on the size for a budget [B]
+  ([wf_size B]), the function that decides it ([wf_size_dec]) and the
+  budget of the back end ([size_budget]).  These definitions are
+  apart because [Inlining] tests the clause.
 
-Definition instr_weight (i: instruction) : Z :=
-  1 + Z.max 4 (list_length_z (instr_uses i)).
-
-(** The sum of the weights of the instructions of a code. *)
-
-Definition code_weight (c: code) : Z :=
-  PTree.fold (fun n pc i => n + instr_weight i) c 0.
-
-(** The size of a function: the number of its parameters plus the
-  weights of its instructions. *)
-
-Definition function_size (f: function) : Z :=
-  list_length_z f.(fn_params) + code_weight f.(fn_code).
-
-(** The variable that a builtin [EF_debug 2] names.  The states of the
-  analysis of [Debugvar] hold the variables of these builtins, as
-  [CleanupLabelscomplete.debug_setvar_ident] says of Linear code. *)
-
-Definition debug_setvar_ident (i: instruction) : list ident :=
-  match i with
-  | Ibuiltin (EF_debug 2%positive v _) _ _ _ => v :: nil
-  | _ => nil
-  end.
-
-(** The set of these variables in a code, built in one traversal of
-  the code. *)
-
-Definition debug_vars (c: code) : PTree.t unit :=
-  PTree.fold (fun s pc i =>
-                fold_left (fun s v => PTree.set v tt s) (debug_setvar_ident i) s)
-             c (PTree.empty unit).
-
-(** The number of these variables in a function. *)
-
-Definition debug_var_count (f: function) : Z :=
-  list_length_z (PTree.elements (debug_vars f.(fn_code))).
-
-(** The clause on the size, for a budget [B].  Needed by [Stacking],
-  [Asmgen] and [Debugvar]: their tests are the bounds [frame_bounded],
+  The clause on the size is needed by [Stacking], [Asmgen] and
+  [Debugvar]: their tests are the bounds [frame_bounded],
   [code_size_bounded] and [debug_analysis_bounded] of
   [Tunnelingcomplete.wf_function].  The clause is a product, as two
   of these bounds are: [debug_analysis_bounded] bounds the number
   of labels times the number of debug variables plus one, and
   [code_size_bounded] counts with every instruction the two
   instructions per debug variable that [Debugvar] can insert after
-  it.  [RTLlimitscomplete_bounds] proves the arithmetic that takes the
+  it.  The debug variables are those of the builtins [EF_debug 2], as
+  [CleanupLabelscomplete.debug_setvar_ident] says of Linear code.
+  [RTLlimitscomplete_bounds] proves the arithmetic that takes the
   clause at the budget [size_budget] to the three bounds, for LTL code
-  whose size is within a constant factor of the size of [f]. *)
+  whose size is within a constant factor of the size of [f].
 
-Definition wf_size (B: Z) (f: function) : Prop :=
-  (function_size f + 1) * (debug_var_count f + 1) + 2 <= B.
+  The budget [size_budget] is [PrimIter.num_iterations], the number
+  of steps within which the analysis of [Debugvar] ends, which
+  [Tunnelingcomplete.debug_analysis_bounded] compares with the number
+  of labels times the number of debug variables plus one. *)
 
 (** * The signatures *)
 
@@ -130,22 +97,13 @@ Record wf_limits_function (B: Z) (f: function) : Prop :=
 Definition wf_limits (B: Z) (p: program) : Prop :=
   forall id f, In (id, Gfun (Internal f)) p.(prog_defs) -> wf_limits_function B f.
 
-(** The budget of the back end: [PrimIter.num_iterations], the number
-  of steps within which the analysis of [Debugvar] ends, which
-  [Tunnelingcomplete.debug_analysis_bounded] compares with the number
-  of labels times the number of debug variables plus one. *)
-
-Definition size_budget : Z := Zpos PrimIter.num_iterations.
-
 (** * Checker *)
 
-(** The functions of this section check the clauses: each returns
-  [true] only if its clause holds.  [RTLlimitscomplete_checker] proves
-  it, and proves that [check_limits] is sound: if it returns [true],
-  the predicate holds. *)
-
-Definition wf_size_dec (B: Z) (f: function) : bool :=
-  zle ((function_size f + 1) * (debug_var_count f + 1) + 2) B.
+(** The functions of this section check the clause on the signatures,
+  and with [wf_size_dec] the predicate: each returns [true] only if
+  what it checks holds.  [RTLlimitscomplete_checker] proves it, and
+  proves that [check_limits] is sound: if it returns [true], the
+  predicate holds. *)
 
 Definition sig_no_any32_dec (sg: signature) : bool :=
   negb (existsb (fun t => match t with Xany32 => true | _ => false end) sg.(sig_args)).

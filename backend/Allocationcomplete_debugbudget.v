@@ -8,7 +8,7 @@
   are the node of its entry block and nodes of [f], and [f] has at
   least as many debug variables as this LTL function
   ([Allocationcomplete_blockinstrs.spillalloc_debug_vars]).  The
-  bound follows from [RTLlimits.wf_size]. *)
+  bound follows from [RTLsize.wf_size]. *)
 
 Require Import Coqlib Maps AST Registers RTL RTLtyping LTL.
 Require Import Completeness_transform.
@@ -98,7 +98,7 @@ Proof.
   { unfold V, CleanupLabelscomplete.debug_var_count.
     match goal with |- 0 <= list_length_z ?l => generalize (list_length_z_pos l) end. lia. }
   generalize (wfl_size _ _ LIM). unfold wf_size, size_budget. intros SIZE.
-  assert (M: L * (V + 1) <= (function_size f + 1) * (RTLlimits.debug_var_count f + 1)).
+  assert (M: L * (V + 1) <= (function_size f + 1) * (RTLsize.debug_var_count f + 1)).
   { apply Z.mul_le_mono_nonneg; lia. }
   lia.
 Qed.

@@ -4,8 +4,8 @@
   [Tunnelingcomplete.wf_function] has three bounds: [frame_bounded],
   which [Stacking] needs, [code_size_bounded], which [Asmgen] needs,
   and [debug_analysis_bounded], which [Debugvar] needs.  This file
-  proves the arithmetic that takes [RTLlimits.wf_size], at the budget
-  [RTLlimits.size_budget], to these bounds.  Let [f] be an RTL
+  proves the arithmetic that takes [RTLsize.wf_size], at the budget
+  [RTLsize.size_budget], to these bounds.  Let [f] be an RTL
   function.  The lemmas are for an LTL function that has
 - at most [5 * (function_size f + 1)] instructions, as
   [Tunnelingcomplete.ltl_size] counts them;

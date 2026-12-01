@@ -20,6 +20,7 @@ Require Import AST Linking.
 Require Import Op Registers RTL RTLtyping.
 Require Import Completeness Completeness_transform.
 Require Import Asmgencomplete Tailcallcomplete.
+Require Import RTLsize.
 Require Import Inlining Inliningspec Inliningcomplete.
 
 (** * Soundness of the signature tests *)
@@ -272,21 +273,22 @@ Qed.
 
 (** * Success of the pass *)
 
-(** The pass succeeds on every function whose stack block is within
-  the bound of [Tailcallcomplete.wf_stacksize], for every environment,
-  and the stack block of its output is within this bound. *)
+(** A function is built from every function whose stack block is
+  within the bound of [Tailcallcomplete.wf_stacksize], for every
+  environment, and the stack block of the function built is within
+  this bound. *)
 
-Theorem transf_function_total:
+Theorem build_function_total:
   forall fenv f,
   f.(fn_stacksize) <= Ptrofs.max_signed ->
-  exists f', transf_function fenv f = OK f'
+  exists f', build_function fenv f = OK f'
           /\ f'.(fn_stacksize) <= Ptrofs.max_signed
           /\ f'.(fn_sig) = f.(fn_sig)
           /\ f'.(fn_params) =
                sregs (initcontext 1%positive 1%positive (max_reg_function f) f.(fn_stacksize))
                      f.(fn_params).
 Proof.
-  intros. unfold transf_function.
+  intros. unfold build_function.
   destruct (expand_function fenv f initstate) as [ctx s I] eqn:E.
   assert (P: 0 <= Ptrofs.max_signed) by (vm_compute; intro; discriminate).
   assert (Q: Ptrofs.max_signed < Ptrofs.max_unsigned) by (vm_compute; reflexivity).
@@ -301,6 +303,28 @@ Proof.
     unfold ret in G. inv G.
     unfold reserve_nodes in A. inv A. unfold reserve_regs in C. inv C. reflexivity. }
   subst ctx. econstructor; split; eauto.
+Qed.
+
+(** The pass succeeds on every such function, for every environment:
+  it returns the function built with the environment or the function
+  built with the empty environment. *)
+
+Theorem transf_function_total:
+  forall fenv f,
+  f.(fn_stacksize) <= Ptrofs.max_signed ->
+  exists f', transf_function fenv f = OK f'
+          /\ f'.(fn_stacksize) <= Ptrofs.max_signed
+          /\ f'.(fn_sig) = f.(fn_sig)
+          /\ f'.(fn_params) =
+               sregs (initcontext 1%positive 1%positive (max_reg_function f) f.(fn_stacksize))
+                     f.(fn_params).
+Proof.
+  intros fenv f B.
+  destruct (build_function_total fenv f B) as (f1 & E1 & P1).
+  unfold transf_function. rewrite E1.
+  destruct (wf_size_dec size_budget f1).
+- exists f1; auto.
+- exact (build_function_total (PTree.empty function) f B).
 Qed.
 
 Theorem transf_program_succeeds:

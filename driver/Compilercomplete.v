@@ -402,14 +402,14 @@ Require RTLlimits RTLlimitscomplete.
 
 (** The clause of CompCert C on the limits: the RTL program that the
   passes from CompCert C to RTL return for [p] is within the limits
-  for the budget [RTLlimits.size_budget].  On a well-formed program
+  for the budget [RTLsize.size_budget].  On a well-formed program
   these passes succeed, as [transf_c_program_to_rtl_complete] says,
   and the clause is about the RTL program that they return. *)
 
 Definition wf_rtl_limits (p: Csyntax.program) : Prop :=
   forall rp: RTL.program,
   transf_c_program_to_rtl p = OK rp ->
-  RTLlimits.wf_limits RTLlimits.size_budget rp.
+  RTLlimits.wf_limits RTLsize.size_budget rp.
 
 (** The predicate of CompCert C joined with the limits: the program is
   well formed and it satisfies the clause on the limits. *)
@@ -426,9 +426,9 @@ Definition transf_c_program_limits_complete : Prop :=
 (** Three statements imply [transf_c_program_limits_complete].  The
   first two say that the passes over RTL keep the limits: the six
   passes other than [Inlining] for every budget, and [Inlining] for
-  the budgets from [RTLlimits.size_budget] on.  The third one is the
+  the budgets from [RTLsize.size_budget] on.  The third one is the
   completeness of [Allocation] on the RTL programs that are well
-  formed and within the limits for the budget [RTLlimits.size_budget].
+  formed and within the limits for the budget [RTLsize.size_budget].
   The completeness statements of the nineteen other passes are no
   premises: [Compilercomplete_limits] proves this statement with the
   theorems that prove them. *)
@@ -437,7 +437,7 @@ Definition transf_c_program_limits_compose_statement : Prop :=
      RTLlimitscomplete.rtl_passes_keep_limits
   -> RTLlimitscomplete.inlining_keeps_limits
   -> complete (fun p => Tailcallcomplete.wf_program p
-                        /\ RTLlimits.wf_limits RTLlimits.size_budget p)
+                        /\ RTLlimits.wf_limits RTLsize.size_budget p)
               Allocation.transf_program
               Tunnelingcomplete.wf_program
   -> transf_c_program_limits_complete.

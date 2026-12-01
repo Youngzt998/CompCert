@@ -2,19 +2,12 @@
 
   This file proves [RTLlimitscomplete.check_limits_sound_statement]:
   each function of the checker of [RTLlimits] returns [true] only if
-  the clause that it checks holds. *)
+  the clause that it checks holds.  The function that checks the
+  clause on the size is proved correct in [RTLsize]
+  ([wf_size_dec_correct]). *)
 
 Require Import Coqlib Maps AST RTL.
 Require Import RTLlimits RTLlimitscomplete.
-
-(** * The clause on the size *)
-
-Lemma wf_size_dec_correct:
-  forall B f, wf_size_dec B f = true <-> wf_size B f.
-Proof.
-  intros; unfold wf_size_dec, wf_size.
-  destruct (zle _ _); split; intros; auto; discriminate.
-Qed.
 
 (** * The clause on the signatures *)
 

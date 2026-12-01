@@ -13,7 +13,7 @@ Require Import RTLlimits.
   beside [Tailcallcomplete.wf_program].  The seven passes over RTL run
   between [RTLgen] and [Allocation].  The statements of this section
   say that each of them keeps the predicate, so that, for a budget
-  from [RTLlimits.size_budget] on, it holds of the input of
+  from [RTLsize.size_budget] on, it holds of the input of
   [Allocation] when it holds of the output of [RTLgen].
 
   There is one statement per pass, about the function of the pass
@@ -38,10 +38,10 @@ Definition tailcall_keeps_limits : Prop :=
 (** The statement of [Inlining] differs from the six others.  An
   expansion can multiply the size of a function, so the pass can keep
   the limits only through a test of the size of the function that it
-  builds against one budget, [RTLlimits.size_budget].  A function
+  builds against one budget, [RTLsize.size_budget].  A function
   that passes this test satisfies the clause on the size for the
   budgets from [size_budget] on, and the statement is about these
-  budgets.  The pass does not have this test yet. *)
+  budgets. *)
 
 Definition inlining_keeps_limits : Prop :=
   forall B p p',
