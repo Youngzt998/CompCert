@@ -277,6 +277,42 @@ let add_enum env id info =
 let add_types env_old env_new =
   { env_new with env_ident = env_old.env_ident;env_scope = env_old.env_scope;}
 
+(* Move a scope from one environment to another.
+   [env_inner] was obtained from [env_base] by entering a new scope
+   and adding bindings.  [env_outer] was obtained from [env_base]
+   by adding bindings, all of them before the new scope was entered.
+   The result is [env_outer] with the same new scope and
+   the bindings that [env_inner] adds to [env_base]. *)
+
+let rebase_scope env_base env_inner env_outer =
+  if env_outer == env_base then env_inner else begin
+    let rebase m_base m_inner m_outer =
+      let bindings s m =
+        try StringMap.find s m with Not_found -> [] in
+      (* The first [n] bindings of [l], followed by the bindings [l'] *)
+      let rec prepend n l l' =
+        match l with
+        | b :: rem when n > 0 -> b :: prepend (n - 1) rem l'
+        | _ -> l' in
+      StringMap.fold
+        (fun s l m ->
+          let n = List.length l - List.length (bindings s m_base) in
+          if n > 0
+          then StringMap.add s (prepend n l (bindings s m_outer)) m
+          else m)
+        m_inner m_outer in
+    { env_scope = env_inner.env_scope;
+      env_ident =
+        rebase env_base.env_ident env_inner.env_ident env_outer.env_ident;
+      env_tag =
+        rebase env_base.env_tag env_inner.env_tag env_outer.env_tag;
+      env_typedef =
+        rebase env_base.env_typedef env_inner.env_typedef
+               env_outer.env_typedef;
+      env_enum =
+        rebase env_base.env_enum env_inner.env_enum env_outer.env_enum }
+  end
+
 (* Initial environment describing the built-in types and functions *)
 
 module Init = struct
