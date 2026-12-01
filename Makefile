@@ -277,7 +277,13 @@ else
 COMPLETENESS=
 endif
 
-FILES=$(VLIB) $(COMMON) $(BACKEND) $(CFRONTEND) $(DRIVER) $(COMPLETENESS) $(FLOCQ) \
+# The checker of well-formedness of CompCert C that the target provides
+# to the driver (in $(ARCH)_$(BITSIZE)/ or $(ARCH)/): the checker of
+# Cwfcheck.v for x86, 64 bits; none for the other targets
+
+WFCHECK=Cwfchecktarget.v
+
+FILES=$(VLIB) $(COMMON) $(BACKEND) $(CFRONTEND) $(DRIVER) $(COMPLETENESS) $(WFCHECK) $(FLOCQ) \
   $(MENHIRLIB) $(PARSER) $(EXPORTLIB)
 
 # Generated source files
