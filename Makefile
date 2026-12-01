@@ -266,6 +266,10 @@ COMPLETENESS=Completeness.v \
   CSEcomplete.v Deadcodecomplete.v Unusedglobcomplete.v \
   RTLgencomplete.v Selectioncomplete.v \
   Cminorgencomplete.v Cshmgencomplete.v SimplLocalscomplete.v SimplExprcomplete.v
+# Proofs of completeness: the files <Name>complete_<part>.v and <Name>completeproof.v
+COMPLETENESS+=$(sort $(notdir $(wildcard \
+  common/Completeness_*.v common/Completenessproof.v \
+  $(foreach d,cfrontend backend x86 driver,$(d)/*complete_*.v $(d)/*completeproof.v))))
 else
 COMPLETENESS=
 endif
