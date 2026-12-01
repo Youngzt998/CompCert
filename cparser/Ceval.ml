@@ -234,16 +234,10 @@ let comparison env direction ptraction tyop v1 v2 =
 
 let binop env op tyop tyres ty1 v1 ty2 v2 =
   (* tyop = type at which the computation is done
-     tyres = expected result type *)
-  (* [&&] and [||] compare each operand with 0 at the type of the operand
-     (C99 6.5.13 and 6.5.14): an integer operand is not converted to
-     [tyop], which is the type of the result. *)
-  let operand v =
-    match op, v with
-    | (Ologand | Ologor), I _ -> v
-    | _, _ -> cast env tyop v in
-  let v1 = operand v1
-  and v2 = operand v2 in
+     tyres = expected result type
+     [&&] and [||] are evaluated by [expr] below. *)
+  let v1 = cast env tyop v1
+  and v2 = cast env tyop v2 in
   let res =
     match op with
     | Oadd ->
@@ -322,17 +316,57 @@ let binop env op tyop tyres ty1 v1 ty2 v2 =
         comparison env (<=) None tyop v1 v2
     | Oge ->
         comparison env (>=) None tyop v1 v2
-    | Ologand ->
-        if boolean_value v1
-        then if boolean_value v2 then I 1L else I 0L
-        else I 0L
-    | Ologor ->
-        if boolean_value v1
-        then I 1L
-        else if boolean_value v2 then I 1L else I 0L
     | _ -> raise Notconst
   (* force normalization of result, e.g. of double to float *)
   in cast env tyres res
+
+(* The value of an operand of [&&] or [||].  The operand is compared
+   with 0 at its own type (C99 6.5.13 and 6.5.14): an integer value is
+   not converted.  The address of a string literal is converted to
+   [ty], the type of the result, as [binop] converts its operands. *)
+
+let logical_operand env ty v =
+  match v with
+  | I _ -> v
+  | S _ | WS _ -> cast env ty v
+
+(* Operands that are not evaluated.
+   Reference: ISO C99 section 6.6, paragraphs 3 and 6, and footnote 100.
+   The second operand of [&&] is not evaluated if the first operand is
+   zero, the second operand of [||] is not evaluated if the first
+   operand is not zero, and one of the second and third operands of
+   [?:] is not evaluated (6.5.13, 6.5.14, 6.5.15).  Such an operand need
+   not evaluate to a constant: [2 || 1 / 0] is an integer constant
+   expression with the value 1.  Paragraph 6 still applies to it.
+
+   [integer_constant_operands env e] is true if the operands of [e] are
+   those that paragraph 6 allows in an integer constant expression:
+   integer constants, enumeration constants, character constants,
+   [sizeof] and [_Alignof] expressions, and floating constants that are
+   the immediate operands of casts; and if the casts of [e] convert to
+   integer types.  The operators of [e] are not restricted: paragraph 3
+   allows in an operand that is not evaluated the operators that a
+   constant expression does not evaluate.  Among these, the comma
+   operator is the one whose operands can be of the kinds above: the
+   others apply to an lvalue or to a function. *)
+
+let rec integer_constant_operands env e =
+  match e.edesc with
+  | EConst(CInt _ | CEnum _) | ESizeof _ | EAlignof _ ->
+      true
+  | EConst(CFloat _ | CStr _ | CWStr _) | EVar _ | ECompound _ | ECall _ ->
+      false
+  | ECast(ty, {edesc = EConst(CFloat _)}) ->
+      is_integer_type env ty
+  | ECast(ty, e1) ->
+      is_integer_type env ty && integer_constant_operands env e1
+  | EUnop(_, e1) ->
+      integer_constant_operands env e1
+  | EBinop(_, e1, e2, _) ->
+      integer_constant_operands env e1 && integer_constant_operands env e2
+  | EConditional(e1, e2, e3) ->
+      integer_constant_operands env e1 && integer_constant_operands env e2
+                                       && integer_constant_operands env e3
 
 let rec expr env e =
   match e.edesc with
@@ -352,6 +386,20 @@ let rec expr env e =
       raise Notconst
   | EUnop(op, e1) ->
       unop env op e.etyp e1.etyp (expr env e1)
+  | EBinop((Ologand | Ologor) as op, e1, e2, ty) ->
+      let truth e = boolean_value (logical_operand env ty (expr env e)) in
+      let b1 = truth e1 in
+      let b =
+        if b1 = (op = Ologor) then begin
+          (* [e1] determines the result and [e2] is not evaluated.
+             [e2] has the operands of an integer constant expression,
+             or it has a value: this evaluator gives a value to more
+             operands than these, such as a cast to a pointer type. *)
+          if not (integer_constant_operands env e2) then ignore (truth e2);
+          b1
+        end else
+          truth e2 in
+      cast env e.etyp (if b then I 1L else I 0L)
   | EBinop(op, e1, e2, ty) ->
       binop env op ty e.etyp e1.etyp (expr env e1) e2.etyp (expr env e2)
   | EConditional(e1, e2, e3) ->
@@ -388,8 +436,24 @@ let constant_expr env ty e =
   with Notconst -> None
 
 (* Recognition of constant initializers and constant expressions.
-   This is just a check: no evaluation of the constants is done.
+   This is just a check: no evaluation of the constants is done, except
+   for the first operand of [&&], [||] and [?:], whose value tells which
+   of the other operands is not evaluated.
    Reference: ISO C99 section 6.6 *)
+
+(* The truth value that [expr] gives to the first operand of [e], which
+   applies [&&], [||] or [?:]; [None] if [expr] gives it no value *)
+
+let first_operand_truth env e =
+  try
+    match e.edesc with
+    | EBinop((Ologand | Ologor), e1, _, ty) ->
+        Some (boolean_value (logical_operand env ty (expr env e1)))
+    | EConditional(e1, _, _) ->
+        Some (boolean_value (expr env e1))
+    | _ ->
+        None
+  with Notconst -> None
 
 let rec is_constant_init env = function
   | Init_single e -> is_constant_expr env e
@@ -421,9 +485,16 @@ and is_constant_expr env e =
       begin match op with
       | Oadd | Osub | Omul | Odiv | Omod
       | Oand | Oor  | Oxor | Oshl | Oshr
-      | Oeq  | One  | Olt  | Ogt  | Ole  | Oge
-      | Ologand | Ologor ->
+      | Oeq  | One  | Olt  | Ogt  | Ole  | Oge ->
           is_constant_expr env e1 && is_constant_expr env e2
+      | Ologand | Ologor ->
+          is_constant_expr env e1 &&
+          begin match first_operand_truth env e with
+          | Some b when b = (op = Ologor) ->
+              is_not_evaluated_constant_expr env e2
+          | _ ->
+              is_constant_expr env e2
+          end
       | Oindex ->
           is_constant_rval_of_lval env e
       | Oassign 
@@ -437,8 +508,15 @@ and is_constant_expr env e =
            But this is not standard ISO C. *)
       end
   | EConditional(e1, e2, e3) ->
-      is_constant_expr env e1 && is_constant_expr env e2
-                              && is_constant_expr env e3
+      is_constant_expr env e1 &&
+      begin match first_operand_truth env e with
+      | Some true ->
+          is_constant_expr env e2 && is_not_evaluated_constant_expr env e3
+      | Some false ->
+          is_not_evaluated_constant_expr env e2 && is_constant_expr env e3
+      | None ->
+          is_constant_expr env e2 && is_constant_expr env e3
+      end
   | ECast(ty, e1) ->
       is_constant_expr env e1
   | ECompound(ty, i) ->
@@ -446,6 +524,38 @@ and is_constant_expr env e =
   | ECall(fn, args) ->
       false
       (* constant expressions shall not contain function calls *)
+
+(* [is_not_evaluated_constant_expr env e] is the check of an operand [e]
+   that is not evaluated: the second operand of [&&] or [||] when the
+   first operand determines the result, the operand of [?:] that the
+   first operand does not select.  A constant expression may contain a
+   comma operator within a subexpression that is not evaluated (C99
+   section 6.6, paragraph 3).  The check above knows that an operand is
+   not evaluated when [expr] gives a value to the first operand; when it
+   gives none (a first operand of a floating type, an address), the
+   operand is checked as an operand that is evaluated. *)
+
+and is_not_evaluated_constant_expr env e =
+  match e.edesc with
+  | EBinop(Ocomma, e1, e2, _) ->
+      is_not_evaluated_constant_expr env e1
+      && is_not_evaluated_constant_expr env e2
+  | EUnop((Ominus | Oplus | Olognot | Onot), e1) ->
+      is_not_evaluated_constant_expr env e1
+  | EBinop((Oadd | Osub | Omul | Odiv | Omod
+           | Oand | Oor  | Oxor | Oshl | Oshr
+           | Oeq  | One  | Olt  | Ogt  | Ole  | Oge
+           | Ologand | Ologor), e1, e2, _) ->
+      is_not_evaluated_constant_expr env e1
+      && is_not_evaluated_constant_expr env e2
+  | EConditional(e1, e2, e3) ->
+      is_not_evaluated_constant_expr env e1
+      && is_not_evaluated_constant_expr env e2
+      && is_not_evaluated_constant_expr env e3
+  | ECast(_, e1) ->
+      is_not_evaluated_constant_expr env e1
+  | _ ->
+      is_constant_expr env e
 
 and is_constant_rval_of_lval env e =
   (* The value of an object shall not be accessed by use of the . -> * []
@@ -489,11 +599,15 @@ and is_constant_lval env e =
 
    [integer_constant_expr env e] is the value of [e] if [e] is an
    integer constant expression, and [None] otherwise.  It is [None] if
-   an operation of [e], evaluated or not, overflows at a signed type,
+   an operation of [e] that is evaluated overflows at a signed type,
    divides by zero, shifts by an amount that is negative or not less
    than the width of its type, or shifts a negative value to the left.
-   It is [None] as well if a floating constant of [e] is infinite, or if
-   its integral part is out of the range of the type of its cast.
+   It is [None] as well if a floating constant of [e] that is evaluated
+   is infinite, or if its integral part is out of the range of the type
+   of its cast.  An operand that is not evaluated (the second operand
+   of [&&] or [||] when the first determines the result, the operand of
+   [?:] that the first does not select) satisfies
+   [integer_constant_operands] and need not have a value.
    [integer_expr] above evaluates more expressions than these and lets
    an operation at a signed type wrap around. *)
 
@@ -535,6 +649,9 @@ let integer_constant_expr env e =
     then in_range ik (exact n1 n2)
     else normalize_int (modular n1 n2) ik in
   let of_bool b = if b then 1L else 0L in
+  (* [e] is an operand that is not evaluated *)
+  let not_evaluated e =
+    if not (integer_constant_operands env e) then raise Notconst in
   let rec eval e =
     let ik = ikind_of e.etyp in
     match e.edesc with
@@ -554,13 +671,13 @@ let integer_constant_expr env e =
     | EUnop(Olognot, e1) ->
         of_bool (eval e1 = 0L)
     | EBinop(Ologand, e1, e2, _) ->
-        let n1 = eval e1 in
-        let n2 = eval e2 in
-        of_bool (n1 <> 0L && n2 <> 0L)
+        if eval e1 <> 0L
+        then of_bool (eval e2 <> 0L)
+        else (not_evaluated e2; 0L)
     | EBinop(Ologor, e1, e2, _) ->
-        let n1 = eval e1 in
-        let n2 = eval e2 in
-        of_bool (n1 <> 0L || n2 <> 0L)
+        if eval e1 <> 0L
+        then (not_evaluated e2; 1L)
+        else of_bool (eval e2 <> 0L)
     | EBinop((Oshl | Oshr) as op, e1, e2, ty) ->
         let ikop = ikind_of ty in
         let n1 = normalize_int (eval e1) ikop in
@@ -608,10 +725,9 @@ let integer_constant_expr env e =
         | _ -> raise Notconst
         end
     | EConditional(e1, e2, e3) ->
-        let n1 = eval e1 in
-        let n2 = eval e2 in
-        let n3 = eval e3 in
-        normalize_int (if n1 <> 0L then n2 else n3) ik
+        if eval e1 <> 0L
+        then (not_evaluated e3; normalize_int (eval e2) ik)
+        else (not_evaluated e2; normalize_int (eval e3) ik)
     | ECast(_, {edesc = EConst(CFloat(f, fk))}) ->
         int_of_float_cst f fk ik
     | ECast(_, e1) ->
