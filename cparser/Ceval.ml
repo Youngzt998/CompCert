@@ -119,6 +119,92 @@ let cast env ty_to v =
   | _, _ ->
       raise Notconst
 
+(* Conversion of a floating constant to an integer type.
+   Reference: ISO C99 sections 6.3.1.2 and 6.3.1.4.
+
+   [float_cst_value f fk] is the value of the floating constant [f] of
+   kind [fk], as a double-precision number.  It is the value that the
+   conversion to CompCert C gives to the constant: the nearest
+   single-precision number for [FFloat], the nearest double-precision
+   number for [FDouble] and for [FLongDouble]. *)
+
+let float_cst_value f fk =
+  let module Z = Camlcoq.Z in
+  (* The integer written with the digits [s] in the given base *)
+  let z_of_digits base s =
+    let digit c =
+      match c with
+      | '0'..'9' -> Char.code c - Char.code '0'
+      | 'a'..'f' -> Char.code c - Char.code 'a' + 10
+      | 'A'..'F' -> Char.code c - Char.code 'A' + 10
+      | _ -> raise Notconst in
+    let n = ref Z.zero in
+    String.iter
+      (fun c -> n := Z.add (Z.mul (Z.of_uint base) !n) (Z.of_uint (digit c)))
+      s;
+    !n in
+  (* [f] denotes its mantissa multiplied by 10, or by 2 if [f] is
+     hexadecimal, to the power of its exponent.  The digits of the
+     fractional part are taken as digits of the mantissa. *)
+  let mant = z_of_digits (if f.hex then 16 else 10) (f.intPart ^ f.fracPart) in
+  let exp =
+    let len = String.length f.exp in
+    if len > 0 && f.exp.[0] = '-' then
+      Z.neg (z_of_digits 10 (String.sub f.exp 1 (len - 1)))
+    else if len > 0 && f.exp.[0] = '+' then
+      z_of_digits 10 (String.sub f.exp 1 (len - 1))
+    else
+      z_of_digits 10 f.exp in
+  let exp =
+    Z.sub exp
+          (Z.of_uint ((if f.hex then 4 else 1) * String.length f.fracPart)) in
+  let base = Camlcoq.P.of_int (if f.hex then 2 else 10) in
+  match mant, fk with
+  | Z.Z0, (FFloat | FDouble | FLongDouble) ->
+      Floats.Float.zero
+  | Z.Zpos m, FFloat ->
+      Floats.Float.of_single (Floats.Float32.from_parsed base m exp)
+  | Z.Zpos m, (FDouble | FLongDouble) ->
+      Floats.Float.from_parsed base m exp
+  | _, _ ->
+      raise Notconst
+
+(* [int_of_float_cst f fk ik] is the value of the floating constant [f]
+   of kind [fk] converted to the integer type of kind [ik].  The
+   conversion to [_Bool] is 0 if the value is zero and 1 otherwise.  The
+   conversion to another integer type discards the fractional part.
+   There is no constant if the value of [f] is infinite, or if its
+   integral part is out of the range of the integer type. *)
+
+let int_of_float_cst f fk ik =
+  let v = float_cst_value f fk in
+  if ik = IBool then begin
+    match v with
+    | Binary.B754_zero _ -> 0L
+    | Binary.B754_finite _ -> 1L
+    | Binary.B754_infinity _ | Binary.B754_nan _ -> raise Notconst
+  end else begin
+    let integral_part =
+      if is_signed_ikind ik
+      then Floats.Float.to_long v
+      else Floats.Float.to_longu v in
+    match integral_part with
+    | Some n ->
+        let n = Camlcoq.camlint64_of_coqint n in
+        if normalize_int n ik = n then n else raise Notconst
+    | None ->
+        raise Notconst
+  end
+
+(* The floating constant [f] of kind [fk] converted to the type [ty_to],
+   if [ty_to] is an integer type *)
+
+let cast_float_cst env ty_to f fk =
+  match unroll env ty_to with
+  | TInt(ik, _) -> I (int_of_float_cst f fk ik)
+  | TEnum(_, _) -> I (int_of_float_cst f fk enum_ikind)
+  | _ -> raise Notconst
+
 let unop env op tyres ty v =
   let res =
    match op, tyres, v with
@@ -149,8 +235,15 @@ let comparison env direction ptraction tyop v1 v2 =
 let binop env op tyop tyres ty1 v1 ty2 v2 =
   (* tyop = type at which the computation is done
      tyres = expected result type *)
-  let v1 = cast env tyop v1
-  and v2 = cast env tyop v2 in
+  (* [&&] and [||] compare each operand with 0 at the type of the operand
+     (C99 6.5.13 and 6.5.14): an integer operand is not converted to
+     [tyop], which is the type of the result. *)
+  let operand v =
+    match op, v with
+    | (Ologand | Ologor), I _ -> v
+    | _, _ -> cast env tyop v in
+  let v1 = operand v1
+  and v2 = operand v2 in
   let res =
     match op with
     | Oadd ->
@@ -265,6 +358,10 @@ let rec expr env e =
       if boolean_value (expr env e1)
       then cast env e.etyp (expr env e2)
       else cast env e.etyp (expr env e3)
+  | ECast(ty, {edesc = EConst(CFloat(f, fk))}) ->
+      (* A floating constant that is the immediate operand of a cast
+         (C99 6.6 paragraph 6) *)
+      cast_float_cst env ty f fk
   | ECast(ty, e1) ->
       cast env ty (expr env e1)
   | ECompound _ ->
@@ -395,8 +492,8 @@ and is_constant_lval env e =
    an operation of [e], evaluated or not, overflows at a signed type,
    divides by zero, shifts by an amount that is negative or not less
    than the width of its type, or shifts a negative value to the left.
-   Floating constants are not evaluated: the result is [None] if [e]
-   has one.
+   It is [None] as well if a floating constant of [e] is infinite, or if
+   its integral part is out of the range of the type of its cast.
    [integer_expr] above evaluates more expressions than these and lets
    an operation at a signed type wrap around. *)
 
@@ -515,6 +612,8 @@ let integer_constant_expr env e =
         let n2 = eval e2 in
         let n3 = eval e3 in
         normalize_int (if n1 <> 0L then n2 else n3) ik
+    | ECast(_, {edesc = EConst(CFloat(f, fk))}) ->
+        int_of_float_cst f fk ik
     | ECast(_, e1) ->
         normalize_int (eval e1) ik
     | _ ->

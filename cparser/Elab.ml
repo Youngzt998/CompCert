@@ -3345,16 +3345,21 @@ let rec elab_stmt env ctx s =
       { sdesc = Slabeled(Slabel lbl, s1); sloc = elab_loc loc },env
 
   | CASE(a, s1, loc) ->
-      let a',env = elab_expr ctx loc env a in
+      let a0,env = elab_expr ctx loc env a in
       let a' = match ctx.ctx_in_switch with
-        | None -> error loc "'case' statement not in switch statement"; a'
-        | Some ((TInt _) as ty) -> ecast ty a'
-        | _ -> a' in
+        | None -> error loc "'case' statement not in switch statement"; a0
+        | Some ((TInt _) as ty) -> ecast ty a0
+        | _ -> a0 in
+      (* The expression of the label is evaluated as it is written: a
+         floating constant is no label, although it is the operand of
+         the cast above.  The value is then converted to the promoted
+         type of the controlling expression (6.8.4.2 paragraphs 3 and 5). *)
       let n =
-        match Ceval.integer_expr env a' with
-        | None ->
+        match Ceval.integer_expr env a0, ctx.ctx_in_switch with
+        | None, _ ->
             error loc "expression of 'case' label is not an integer constant expression"; 0L
-        | Some n -> n in
+        | Some n, Some (TInt(ik, _)) -> Ceval.normalize_int n ik
+        | Some n, _ -> n in
       let s1,env = elab_stmt env ctx s1 in
       { sdesc = Slabeled(Scase(a', n), s1); sloc = elab_loc loc },env
 
