@@ -88,8 +88,15 @@ type enum_info = {
 
 (* Environments *)
 
+(* Sets of stamps of identifiers *)
+
+module StampSet =
+  Set.Make(struct type t = int let compare (x: int) y = compare x y end)
+
 type t = {
   env_scope: int;
+  env_linkage: StampSet.t;  (* the identifiers declared with linkage
+                               in the current block scope *)
   env_ident: ident_info IdentMap.t;
   env_tag: composite_info IdentMap.t;
   env_typedef: typedef_info IdentMap.t;
@@ -98,6 +105,7 @@ type t = {
 
 let empty = {
   env_scope = 0;
+  env_linkage = StampSet.empty;
   env_ident = IdentMap.empty;
   env_tag = IdentMap.empty;
   env_typedef = IdentMap.empty;
@@ -107,9 +115,19 @@ let empty = {
 (* Enter a new scope. *)
 
 let new_scope env =
-  { env with env_scope = !gensym + 1 }
+  { env with env_scope = !gensym + 1; env_linkage = StampSet.empty }
 
-let in_current_scope env id = id.stamp >= env.env_scope
+(* The identifiers declared with internal or external linkage in the
+   current block scope are recorded in [env_linkage].  Such a
+   declaration may denote an object or a function declared in an
+   enclosing scope, and then carries the identifier of that
+   declaration, whose stamp is older than the current scope: it counts
+   as declared in the current scope all the same. *)
+
+let declared_with_linkage env id = StampSet.mem id.stamp env.env_linkage
+
+let in_current_scope env id =
+  id.stamp >= env.env_scope || declared_with_linkage env id
 
 (* Looking up things by source name *)
 
@@ -261,6 +279,15 @@ let enter_enum env s info =
 let add_ident env id sto ty =
   { env with env_ident = IdentMap.add id (II_ident(sto, ty)) env.env_ident }
 
+(* Like [add_ident], for a declaration with internal or external linkage
+   that appears in a block scope: the identifier is recorded as declared
+   with linkage in the current scope. *)
+
+let add_ident_with_linkage env id sto ty =
+  { env with
+    env_ident = IdentMap.add id (II_ident(sto, ty)) env.env_ident;
+    env_linkage = StampSet.add id.stamp env.env_linkage }
+
 let add_composite env id ci =
   { env with env_tag = IdentMap.add id ci env.env_tag }
 
@@ -275,7 +302,8 @@ let add_enum env id info =
     info.ei_members
 
 let add_types env_old env_new =
-  { env_new with env_ident = env_old.env_ident;env_scope = env_old.env_scope;}
+  { env_new with env_ident = env_old.env_ident;env_scope = env_old.env_scope;
+                 env_linkage = env_old.env_linkage;}
 
 (* Move a scope from one environment to another.
    [env_inner] was obtained from [env_base] by entering a new scope
@@ -302,6 +330,7 @@ let rebase_scope env_base env_inner env_outer =
           else m)
         m_inner m_outer in
     { env_scope = env_inner.env_scope;
+      env_linkage = env_inner.env_linkage;
       env_ident =
         rebase env_base.env_ident env_inner.env_ident env_outer.env_ident;
       env_tag =

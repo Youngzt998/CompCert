@@ -201,10 +201,20 @@ let combine_toplevel_definitions loc env s old_sto old_ty sto ty =
 
 let enter_or_refine_ident_base local loc env new_id sto ty =
   let s = new_id.C.name in
+  (* A block-scoped, "static" or "auto" or "register" variable has
+     no linkage.  A file-scoped variable or function, an "extern"
+     variable and a block-scoped declaration of a function have
+     internal or external linkage (section 6.2.2). *)
+  let linkage =
+    not (local
+         && (sto = Storage_auto || sto = Storage_register
+             || sto = Storage_static)) in
   (* Check for illegal redefinitions:
        - a name that was previously a typedef
-       - a variable that was already declared in the same local scope
-         (unless both old and new declarations are extern)
+       - a variable that was already declared in the same local scope,
+         unless both old and new declarations have linkage: they then
+         denote the same variable or function (section 6.7 paragraph 3),
+         and their types are checked below
        - an enum that was already declared in the same scope.
      Redefinition of a variable at global scope (or extern) is treated below. *)
   if redef Env.lookup_typedef env s then
@@ -212,30 +222,31 @@ let enter_or_refine_ident_base local loc env new_id sto ty =
   begin match previous_def Env.lookup_ident env s with
   | Some(old_id, Env.II_ident(old_sto, old_ty))
     when local && Env.in_current_scope env old_id
-               && not (sto = Storage_extern && old_sto = Storage_extern) ->
+               && not (linkage && Env.declared_with_linkage env old_id) ->
       error loc "redefinition of '%s'" s
   | Some(old_id, Env.II_enum _) when Env.in_current_scope env old_id ->
       error loc "redefinition of '%s' as different kind of symbol" s;
   | _ ->
      ()
   end;
-  (* For a block-scoped, "static" or "auto" or "register" variable,
-     a new declaration is entered, and it has no linkage. *)
-  if local
-  && (sto = Storage_auto || sto = Storage_register || sto = Storage_static)
-  then begin
+  if not linkage then begin
+    (* A new declaration is entered, and it has no linkage. *)
     (new_id, sto, Env.add_ident env new_id sto ty, ty, false)
   end else begin
-  (* For a file-scoped or "extern" variable, we need to check against
-     prior declarations of this variable with internal or external linkage.
-     The variable has linkage. *)
+    (* For a file-scoped or "extern" variable, we need to check against
+       prior declarations of this variable with internal or external linkage.
+       The variable has linkage.  In a local scope, the declaration is
+       recorded as a declaration with linkage of that scope, also when
+       it takes the identifier of a declaration of an enclosing scope. *)
+    let add_ident =
+      if local then Env.add_ident_with_linkage else Env.add_ident in
     match previous_def Env.lookup_ident !top_environment s with
     | Some(old_id, Env.II_ident(old_sto, old_ty)) ->
         let (new_sto, new_ty) =
           combine_toplevel_definitions loc env s old_sto old_ty sto ty in
-        (old_id, new_sto, Env.add_ident env old_id new_sto new_ty, new_ty, true)
+        (old_id, new_sto, add_ident env old_id new_sto new_ty, new_ty, true)
     | _ ->
-        (new_id, sto, Env.add_ident env new_id sto ty, ty, true)
+        (new_id, sto, add_ident env new_id sto ty, ty, true)
   end
 
 (* We use two variants of [enter_or_refine]:
@@ -2987,6 +2998,13 @@ let elab_fundef genv spec name defs body loc =
   let (fun_id, sto1, genv, new_ty, _) =
     enter_or_refine_function loc genv fun_id sto ty in
   add_global_define loc s;
+  (* Record the function among the declarations with linkage before its
+     body is elaborated.  The scope of the function name begins at the
+     end of its declarator, so a declaration of this name with linkage
+     in the body denotes the function being defined and has the linkage
+     of the definition (section 6.2.2 paragraphs 4 and 5).  The
+     definition itself is emitted after the body. *)
+  top_environment := Env.add_ident !top_environment fun_id sto1 new_ty;
   (* Also enter it in the local environment, for recursive references *)
   let lenv = Env.add_ident lenv fun_id sto new_ty in
   (* Take into account attributes from previous declarations of the function *)
