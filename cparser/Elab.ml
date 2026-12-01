@@ -93,8 +93,11 @@ let add_global_define loc name =
 let is_global_defined name =
   StringSet.mem name !global_defines
 
-let emit_elab ?(debuginfo = true) ?(linkage = false) env loc td =
-  let loc = elab_loc loc in
+(* Emit a top-level declaration.  [emit_elab_at] takes the location of
+   the declaration in the elaborated program, [emit_elab] the location
+   of a construct of the parse tree. *)
+
+let emit_elab_at ?(debuginfo = true) ?(linkage = false) env loc td =
   let dec ={ gdesc = td; gloc = loc } in
   if debuginfo then Debug.insert_global_declaration env dec;
   top_declarations := dec :: !top_declarations;
@@ -108,7 +111,83 @@ let emit_elab ?(debuginfo = true) ?(linkage = false) env loc td =
     | _ -> ()
   end
 
+let emit_elab ?debuginfo ?linkage env loc td =
+  emit_elab_at ?debuginfo ?linkage env (elab_loc loc) td
+
 let reset() = top_declarations := []; top_environment := Env.empty; global_defines := StringSet.empty
+
+(* Tentative definitions of arrays of unknown size (section 6.9.2).
+
+   If a translation unit contains tentative definitions of an identifier
+   and no external definition of it, the behavior is as if the unit
+   contained a declaration of the identifier with the composite type as
+   of the end of the translation unit and an initializer equal to 0
+   (paragraph 2).  With this initializer, an array that is still of
+   unknown size at the end of the unit has one element (paragraph 5,
+   example 2).
+
+   Every declaration of an identifier with linkage is emitted with the
+   composite type of the declarations so far, and the passes that
+   follow take the last tentative definition of an identifier as its
+   definition.  If this tentative definition has external linkage and
+   an array type of unknown size, [complete_tentative_definitions]
+   emits one more tentative definition of the identifier at the end of
+   the unit.  Its type is the type that [top_environment] records for
+   the identifier, which is the composite type of all its declarations,
+   with one element if the size is still unknown.
+
+   A tentative definition with internal linkage must have a complete
+   type (paragraph 3): no declaration is added for it.
+
+   [env] is the file-scope environment at the end of the unit. *)
+
+let complete_tentative_definitions env =
+  (* The type [ty] if it is an array type, with the typedef names at its
+     head unrolled.  [env] lacks the typedefs of blocks.  Such a typedef
+     can head the type of a function declared in a block and the type
+     that an erroneous declaration gives to an object: none of them is
+     the type of a tentative definition to complete. *)
+  let array_type ty =
+    match unroll env ty with
+    | TArray _ as ty' -> Some ty'
+    | _ -> None
+    | exception Env.Error _ -> None in
+  (* [top_declarations] is in reverse order: for an object with linkage,
+     the first declaration that has no initializer and is not 'extern'
+     is its last tentative definition. *)
+  let last_tentative (seen, incomplete) g =
+    match g.gdesc with
+    | Gdecl(sto, id, ty, None)
+      when sto <> Storage_extern && not (IdentSet.mem id seen) ->
+        let incomplete' =
+          if sto = Storage_default && not (is_global_defined id.C.name) then
+            match array_type ty with
+            | Some(TArray(_, None, _)) -> (id, g.gloc) :: incomplete
+            | _ -> incomplete
+          else incomplete in
+        (IdentSet.add id seen, incomplete')
+    | _ ->
+        (seen, incomplete) in
+  let complete (id, loc) =
+    let emit ty =
+      emit_elab_at ~linkage:true env loc
+                   (Gdecl(Storage_default, id, ty, None)) in
+    match Env.find_ident !top_environment id with
+    | Env.II_ident(_, ty) ->
+        begin match array_type ty with
+        | Some(TArray(ty_elt, None, a)) ->
+            emit (TArray(ty_elt, Some 1L, a))
+        | Some ty' ->
+            (* A declaration with 'extern' gave the size *)
+            emit ty'
+        | None ->
+            ()
+        end
+    | Env.II_enum _ -> ()
+    | exception Env.Error _ -> () in
+  let (_, incomplete) =
+    List.fold_left last_tentative (IdentSet.empty, []) !top_declarations in
+  List.iter complete incomplete
 
 let elaborated_program () =
   let p = !top_declarations in
@@ -3493,7 +3572,8 @@ let elab_file prog =
   reset();
   let env = Env.initial () in
   let elab_def env d = snd (elab_definition false false false env d) in
-  ignore (List.fold_left elab_def env prog);
+  let env = List.fold_left elab_def env prog in
+  complete_tentative_definitions env;
   let p = elaborated_program () in
   Checks.unused_variables p;
   Checks.unknown_attrs_program p;
