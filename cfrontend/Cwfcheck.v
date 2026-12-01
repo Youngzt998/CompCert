@@ -168,12 +168,12 @@ Definition local_set (f: function) : PTree.t type :=
 
 (** * Typing *)
 
-(** The first clause of the predicate is [Ctyping.wt_program].  The
-  functions of this section check the typing judgments of [Ctyping].
-  Each function has one case per typing rule, and the case tests the
-  premises of the rule.  The form [Eparen], which occurs during
-  reduction only and which the clause [wf_source_form] excludes, is
-  refused. *)
+(** The first clause of the predicate is [SimplExprcomplete.wt_program].
+  The functions of this section check the typing judgments of
+  [SimplExprcomplete].  Each function has one case per typing rule, and
+  the case tests the premises of the rule.  The form [Eparen], which
+  occurs during reduction only and which the clause [wf_source_form]
+  excludes, is refused. *)
 
 (** [wt_int_b n sz sg] is the Boolean form of [Ctyping.wt_int n sz sg],
   and [wt_val_b v ty] is the Boolean form of [Ctyping.wt_val v ty], with
@@ -214,18 +214,21 @@ Definition check_annot (rule: string) (ty ty': type) : res unit :=
   if type_eq ty ty' then OK tt
   else Error (MSG rule :: MSG ": wrong type annotation" :: nil).
 
-(** [wt_builtin_b ef tyargs ty] tests the last premise of the rule
-  [Ctyping.wt_Ebuiltin]: the builtin function [ef] returns no value and
-  the type annotation [ty] is [void], or [ef] is the selection
+(** [wt_builtin_b ef tyargs ty] is the Boolean form of
+  [SimplExprcomplete.builtin_result_ok ef tyargs ty], the last premise
+  of the rule [wt_Ebuiltin]: the result of the signature of the builtin
+  function [ef] is that of the type annotation [ty] and has the machine
+  type of a value of type [ty], or [ef] is the selection
   [__builtin_sel] at the type [ty]. *)
 
 Definition wt_builtin_b (ef: external_function) (tyargs: list type) (ty: type) : bool :=
-     (type_eq ty Tvoid && xtype_eq (sig_res (ef_sig ef)) Xvoid)
+     (xtype_eq (sig_res (ef_sig ef)) (rettype_of_type ty)
+      && typ_eq (proj_xtype (rettype_of_type ty)) (typ_of_type ty))
   || (typelist_eq tyargs (type_bool :: ty :: ty :: nil)
       && external_function_eq ef
-           (let x := inj_type (typ_of_type ty) in
-            EF_builtin "__builtin_sel"
-                       (mksignature (Xint :: x :: x :: nil) x cc_default))).
+           (EF_builtin "__builtin_sel"
+                       (let x := inj_type (typ_of_type ty) in
+                        mksignature (Xint :: x :: x :: nil) x cc_default))).
 
 Section CHECK_WT.
 
@@ -233,11 +236,15 @@ Variable ce: composite_env.
 
 Section CHECK_WT_EXPR.
 
-Variable e: typenv.
+Variable ge: typenv.         (**r the types of the global identifiers *)
+Variable ls: PTree.t type.   (**r the parameters and local variables *)
 
-(** [check_wt_rvalue a] checks [Ctyping.wt_rvalue ce e a],
-  [check_wt_lvalue a] checks [Ctyping.wt_lvalue ce e a], and
-  [check_wt_exprlist rl] checks [Ctyping.wt_exprlist ce e rl]. *)
+(** [check_wt_rvalue a] checks [SimplExprcomplete.wt_rvalue ce ge lv a],
+  [check_wt_lvalue a] checks [SimplExprcomplete.wt_lvalue ce ge lv a],
+  and [check_wt_exprlist rl] checks
+  [SimplExprcomplete.wt_exprlist ce ge lv rl], when [ls] is the map
+  [PTree_Properties.of_list lv] of the parameters and of the local
+  variables [lv] of the function. *)
 
 Fixpoint check_wt_rvalue (a: expr) {struct a} : res unit :=
   match a with
@@ -321,7 +328,7 @@ Fixpoint check_wt_rvalue (a: expr) {struct a} : res unit :=
       do _ <- check_wt_exprlist rargs;
       do _ <- check_arguments rargs tyargs;
       if wt_builtin_b ef tyargs ty then OK tt
-      else Error (msg "wt_Ebuiltin: a builtin function other than __builtin_sel returns a value")
+      else Error (msg "wt_Ebuiltin: the result of a builtin function is not that of its signature, or is of array, function, struct or union type")
   | Eparen _ _ _ =>
       Error (msg "wt_Eparen: Eparen in a source program")
   | Evar _ _ | Ederef _ _ | Efield _ _ _ | Eloc _ _ _ _ =>
@@ -332,13 +339,17 @@ with check_wt_lvalue (a: expr) {struct a} : res unit :=
   match a with
   | Eloc b ofs bf ty => OK tt
   | Evar x ty =>
-      match e!x with
+      match ls!x with
       | Some ty' =>
           if type_eq ty ty' then OK tt
-          else Error (MSG "wt_Evar: the identifier " :: CTX x
+          else Error (MSG "wt_Evar: the parameter or local variable " :: CTX x
                       :: MSG " is used at a type other than the type of its declaration" :: nil)
       | None =>
-          Error (MSG "wt_Evar: the identifier " :: CTX x :: MSG " is not declared" :: nil)
+          match ge!x with
+          | Some _ => OK tt
+          | None =>
+              Error (MSG "wt_Evar: the identifier " :: CTX x :: MSG " is not declared" :: nil)
+          end
       end
   | Ederef r ty =>
       do _ <- check_wt_rvalue r;
@@ -369,9 +380,10 @@ with check_wt_exprlist (rl: exprlist) {struct rl} : res unit :=
   | Econs r1 rl' => do _ <- check_wt_rvalue r1; check_wt_exprlist rl'
   end.
 
-(** [check_wt_stmt rt s] checks [Ctyping.wt_stmt ce e rt s], and
-  [check_wt_lblstmts rt ls] checks [Ctyping.wt_lblstmts ce e rt ls].
-  [rt] is the return type of the function. *)
+(** [check_wt_stmt s] checks [SimplExprcomplete.wt_stmt ce ge lv rt s],
+  and [check_wt_lblstmts sl] checks
+  [SimplExprcomplete.wt_lblstmts ce ge lv rt sl].  [rt] is the return
+  type of the function. *)
 
 Variable rt: type.
 
@@ -406,37 +418,37 @@ Fixpoint check_wt_stmt (s: statement) {struct s} : res unit :=
   | Sreturn (Some r) =>
       do _ <- check_wt_rvalue r;
       check_cast (typeof r) rt
-  | Sswitch r ls =>
+  | Sswitch r sl =>
       do _ <- check_wt_rvalue r;
       match typeof r with
-      | Tint _ _ _ | Tlong _ _ => check_wt_lblstmts ls
+      | Tint _ _ _ | Tlong _ _ => check_wt_lblstmts sl
       | _ => Error (msg "wt_Sswitch: the argument of a switch is of no integer type")
       end
   | Slabel lbl s1 => check_wt_stmt s1
   | Sgoto lbl => OK tt
   end
 
-with check_wt_lblstmts (ls: labeled_statements) {struct ls} : res unit :=
-  match ls with
+with check_wt_lblstmts (sl: labeled_statements) {struct sl} : res unit :=
+  match sl with
   | LSnil => OK tt
-  | LScons _ s ls' => do _ <- check_wt_stmt s; check_wt_lblstmts ls'
+  | LScons _ s sl' => do _ <- check_wt_stmt s; check_wt_lblstmts sl'
   end.
 
 End CHECK_WT_EXPR.
 
-(** [check_wt_function e f] checks [Ctyping.wt_function ce e f], and
-  [check_wt_fundef e id fd] checks [Ctyping.wt_fundef ce e fd] for the
-  function definition [fd] of name [id].  [e] gives the types of the
-  global identifiers. *)
+(** [check_wt_function ge f] checks
+  [SimplExprcomplete.wt_function ce ge f], and
+  [check_wt_fundef ge id fd] checks
+  [SimplExprcomplete.wt_fundef ce ge fd] for the function definition
+  [fd] of name [id].  [ge] gives the types of the global identifiers. *)
 
-Definition check_wt_function (e: typenv) (f: function) : res unit :=
-  check_wt_stmt (bind_vars (bind_vars e f.(fn_params)) f.(fn_vars))
-                f.(fn_return) f.(fn_body).
+Definition check_wt_function (ge: typenv) (f: function) : res unit :=
+  check_wt_stmt ge (local_set f) f.(fn_return) f.(fn_body).
 
-Definition check_wt_fundef (e: typenv) (id: ident) (fd: fundef) : res unit :=
+Definition check_wt_fundef (ge: typenv) (id: ident) (fd: fundef) : res unit :=
   match fd with
   | Internal f =>
-      in_function id (in_clause "wt_program" (check_wt_function e f))
+      in_function id (in_clause "wt_program" (check_wt_function ge f))
   | External ef targs tres cc =>
       if xtype_eq (sig_res (ef_sig ef)) (rettype_of_type tres) then OK tt
       else Error (MSG "wt_program: wt_fundef_external: the result of the signature of "
@@ -445,15 +457,15 @@ Definition check_wt_fundef (e: typenv) (id: ident) (fd: fundef) : res unit :=
 
 End CHECK_WT.
 
-(** [check_wt_program p] checks [Ctyping.wt_program p].  The types of
-  the global identifiers are computed once. *)
+(** [check_wt_program p] checks [SimplExprcomplete.wt_program p].  The
+  types of the global identifiers are computed once. *)
 
 Definition check_wt_program (p: program) : res unit :=
-  let e := bind_globdef (PTree.empty type) p.(prog_defs) in
+  let ge := bind_globdef (PTree.empty type) p.(prog_defs) in
   check_all
     (fun (idg: ident * gdef) =>
        match idg with
-       | (id, Gfun fd) => check_wt_fundef p.(prog_comp_env) e id fd
+       | (id, Gfun fd) => check_wt_fundef p.(prog_comp_env) ge id fd
        | (id, Gvar v) => OK tt
        end)
     p.(prog_defs).
