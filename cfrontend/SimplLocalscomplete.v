@@ -188,10 +188,12 @@ Require SimplLocals Cshmgencomplete.
   The two checks of the pass, the assertion of
   [SimplLocals.transf_function] and [SimplLocals.check_temp], concern
   the identifiers of the temporaries, which [SimplExpr] generated
-  upward from [SimplExpr.first_unused_ident tt].  [wf_program] states
-  what the checks need as two properties of every function,
-  [wf_params_temps_disjoint] and [wf_written_temps_fresh].  The pass
-  does not call [SimplExpr.first_unused_ident].
+  upward from [SimplExpr.first_unused_ident tt] or, when one of these
+  is a parameter or a local variable of the function [f], upward from
+  [SimplExpr.first_temp f].  [wf_program] states what the checks need
+  as two properties of every function, [wf_params_temps_disjoint] and
+  [wf_written_temps_fresh].  The pass does not call
+  [SimplExpr.first_unused_ident].
 
   The pass calls [Compopts.debug], which is declared without a
   definition, to decide whether it adds debug annotations.  Its answer

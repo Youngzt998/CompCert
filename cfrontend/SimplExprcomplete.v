@@ -560,39 +560,30 @@ Require SimplExpr SimplLocalscomplete.
 
 (** ** The generator of temporaries *)
 
-(** [SimplExpr.first_unused_ident] is the one function declared without
-  a definition that the pass calls.  [SimplExpr.transl_function] starts
-  the generator of temporaries at [SimplExpr.first_unused_ident tt]:
-  the temporaries of a translated function are consecutive identifiers,
-  the first of which is this one.  Whether the pass succeeds is
-  independent of this identifier; whether its output is well formed
-  depends on it.  [SimplLocalscomplete.wf_program] asks that the
-  temporaries of a function be distinct from its parameters and from
-  its local variables, for the assertion of
+(** [SimplExpr.transl_function] translates the body of a function [f]
+  with temporaries that are consecutive identifiers from
+  [SimplExpr.first_unused_ident tt], the answer of a function declared
+  without a definition.  It then tests, with [SimplExpr.temps_fresh],
+  that no parameter and no local variable of [f] is among these
+  temporaries.  When the test succeeds, this translation is the
+  result.  When the test fails, the body is translated again with
+  temporaries that are consecutive identifiers from
+  [SimplExpr.first_temp f]: the same answer, raised above the name of
+  every parameter and of every local variable of [f].  In both cases
+  the temporaries of the translated function are distinct from its
+  parameters and from its local variables whatever
+  [SimplExpr.first_unused_ident] answers, as
+  [SimplLocalscomplete.wf_program] asks for the assertion of
   [SimplLocals.transf_function], for [SimplLocals.check_temp], and for
   the type inference of [Selection] on the variables that [SimplLocals]
-  turns into temporaries. *)
-
-(** The hypothesis on [SimplExpr.first_unused_ident]: the name of every
-  parameter and of every local variable of every internal function of
-  the program [p] is less than [SimplExpr.first_unused_ident tt].  This
-  identifier is the same for all programs, and a program may use any
-  identifier as the name of a variable.  The hypothesis is therefore a
-  predicate on the program. *)
-
-Definition first_unused_ident_spec (p: program) : Prop :=
-  forall id f x,
-  In (id, Gfun (Internal f)) p.(prog_defs) ->
-  In x (locals f) ->
-  Plt x (SimplExpr.first_unused_ident tt).
+  turns into temporaries.  The statement therefore carries no
+  hypothesis on this function. *)
 
 (** ** The statement *)
 
 (** [SimplExpr.transl_program] succeeds on every well-formed CompCert C
-  program that satisfies the hypothesis on
-  [SimplExpr.first_unused_ident], and produces a Clight program that
-  satisfies [SimplLocalscomplete.wf_program]. *)
+  program and produces a Clight program that satisfies
+  [SimplLocalscomplete.wf_program]. *)
 
 Definition transf_program_complete : Prop :=
-  complete (fun p => wf_program p /\ first_unused_ident_spec p)
-           SimplExpr.transl_program SimplLocalscomplete.wf_program.
+  complete wf_program SimplExpr.transl_program SimplLocalscomplete.wf_program.
