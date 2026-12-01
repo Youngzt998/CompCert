@@ -64,6 +64,18 @@ Definition deadcode_keeps_limits : Prop :=
 Definition unusedglob_keeps_limits : Prop :=
   keeps_limits Unusedglob.transform_program.
 
+(** The six statements of the form [keeps_limits], together: every
+  pass over RTL other than [Inlining] keeps the limits for every
+  budget. *)
+
+Definition rtl_passes_keep_limits : Prop :=
+  tailcall_keeps_limits
+  /\ renumber_keeps_limits
+  /\ constprop_keeps_limits
+  /\ cse_keeps_limits
+  /\ deadcode_keeps_limits
+  /\ unusedglob_keeps_limits.
+
 (** * Soundness of the checker *)
 
 (** [RTLlimits.check_limits] is sound: if it returns [true] on a
