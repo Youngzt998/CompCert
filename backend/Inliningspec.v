@@ -382,7 +382,8 @@ Proof.
   generalize set_instr_other; intros A.
   intros. unfold expand_instr in H; destruct instr; eauto.
 (* call *)
-  destruct (can_inline fe s1). eauto.
+  destruct (can_inline fe s1) as [|id f P Q]. eauto.
+  destruct (call_test s0 f && stack_test_call ctx f); eauto.
   monadInv H. unfold inline_function in EQ. monadInv EQ.
   transitivity (s2.(st_code)!pc'). eauto.
   transitivity (s5.(st_code)!pc'). eapply add_moves_unchanged; eauto.
@@ -392,8 +393,10 @@ Proof.
     simpl. monadInv EQ1; simpl. auto.
   monadInv EQ; simpl. monadInv EQ1; simpl. auto.
 (* tailcall *)
-  destruct (can_inline fe s1).
+  destruct (can_inline fe s1) as [|id f P Q].
   destruct (retinfo ctx) as [[rpc rreg]|]; eauto.
+  destruct (tailcall_test ctx s0 f && stack_test_tail ctx f).
+  2: destruct (retinfo ctx) as [[rpc rreg]|]; eauto.
   monadInv H. unfold inline_tail_function in EQ. monadInv EQ.
   transitivity (s2.(st_code)!pc'). eauto.
   transitivity (s5.(st_code)!pc'). eapply add_moves_unchanged; eauto.
@@ -493,6 +496,9 @@ Proof.
   destruct (can_inline fe s1) as [|id f P Q].
   (* not inlined *)
   eapply tr_call; eauto.
+  (* in the environment *)
+  destruct (call_test s0 f && stack_test_call ctx f).
+  2: eapply tr_call; eauto.
   (* inlined *)
   subst s1.
   monadInv EXP. unfold inline_function in EQ; monadInv EQ.
@@ -524,6 +530,10 @@ Proof.
   eapply tr_tailcall_call; eauto.
   (* preserved *)
   eapply tr_tailcall; eauto.
+  (* in the environment *)
+  destruct (tailcall_test ctx s0 f && stack_test_tail ctx f).
+  2: destruct (retinfo ctx) as [[rpc rreg] | ] eqn:?;
+     [ eapply tr_tailcall_call; eauto | eapply tr_tailcall; eauto ].
   (* inlined *)
   subst s1.
   monadInv EXP. unfold inline_function in EQ; monadInv EQ.
