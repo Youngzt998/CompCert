@@ -18,6 +18,7 @@ Require Import Coqlib Ordered Maps Errors Integers Floats.
 Require Import AST Lattice Kildall Memdata.
 Require Archi.
 Require Import Op Registers RTL Locations Conventions RTLtyping LTL.
+Require Allocationtarget.
 
 (** The validation algorithm used here is described in
   "Validating register allocation and spilling",
@@ -1349,20 +1350,95 @@ Definition check_function (rtl: RTL.function) (ltl: LTL.function) (env: regenv):
   | Some a => check_entrypoints rtl ltl env bsh a
   end.
 
+(** * Validation against given equations *)
+
+(** [check_function] finds the equations that hold at the entry of
+  every block by a dataflow analysis.  An LTL function can also be
+  validated against a set [e] of equations that is given: it is
+  enough that the transfer function of every block maps [e] to a
+  subset of [e], and that every successor of a block has a block.
+  The map that gives [e] to every node then satisfies the inequations
+  of the dataflow analysis, and no iteration is needed.  The check at
+  the entry point is that of [check_function]. *)
+
+(** The equations [r = l [Full]] for the pairs [(r, l)] of a list. *)
+
+Definition eqs_of_locs (locs: list (reg * loc)) : eqs :=
+  fold_right (fun rl e => add_equation (Eq Full (fst rl) (snd rl)) e) empty_eqs locs.
+
+(** [check_shape_invariant f env bsh e shape] returns [true] only if
+  the equations that must hold before the block of shape [shape] for
+  [e] to hold after it are equations of [e], and the successors of the
+  block have block shapes in [bsh]. *)
+
+Definition check_shape_invariant (f: RTL.function) (env: regenv)
+                                 (bsh: PTree.t block_shape) (e: eqs)
+                                 (shape: block_shape) : bool :=
+  match transfer_aux f env shape e with
+  | Some e' => EqSet.subset e' e
+  | None => false
+  end
+  && forallb (fun s => match bsh!s with Some _ => true | None => false end)
+             (successors_block_shape shape).
+
+(** [check_invariant f env bsh e] returns [true] only if every block
+  shape of [bsh] passes this check. *)
+
+Definition check_invariant (f: RTL.function) (env: regenv)
+                           (bsh: PTree.t block_shape) (e: eqs) : bool :=
+  PTree.fold (fun ok pc shape => ok && check_shape_invariant f env bsh e shape)
+             bsh true.
+
+Definition check_function_invariant (rtl: RTL.function) (ltl: LTL.function)
+                                    (env: regenv) (e: eqs): res unit :=
+  let bsh := pair_codes rtl ltl in
+  if check_invariant rtl env bsh e
+  then check_entrypoints rtl ltl env bsh (PMap.init (OK e))
+  else Error (msg "the given equations do not hold at every block").
+
 (** [regalloc] is the external register allocator.  It is written in OCaml
   in file [backend/Regalloc.ml]. *)
 
 Parameter regalloc: RTL.function -> res LTL.function.
 
-(** Register allocation followed by validation. *)
+(** The LTL function that the pass returns when it does not return
+  the answer of the external allocator.  A target can provide, as
+  [Allocationtarget.regalloc_fallback], a function that computes an
+  LTL function together with equations that hold at the entry of
+  every block of it.  The pass validates this LTL function against
+  these equations.  For a target without such a function, the result
+  is the error [m]. *)
+
+Definition transf_function_fallback (f: RTL.function) (env: regenv)
+                                    (m: errmsg) : res LTL.function :=
+  match Allocationtarget.regalloc_fallback with
+  | None => Error m
+  | Some alloc =>
+      let (tf, locs) := alloc f env in
+      do x <- check_function_invariant f tf env (eqs_of_locs locs); OK tf
+  end.
+
+(** Register allocation followed by validation.  The pass returns the
+  answer of the external allocator if the validator accepts it and if
+  it passes the check of the target, [Allocationtarget.check_wf].
+  In the three other cases, it returns the result of
+  [transf_function_fallback]. *)
 
 Definition transf_function (f: RTL.function) : res LTL.function :=
   match type_function f with
   | Error m => Error m
   | OK env =>
       match regalloc f with
-      | Error m => Error m
-      | OK tf => do x <- check_function f tf env; OK tf
+      | Error m => transf_function_fallback f env m
+      | OK tf =>
+          match check_function f tf env with
+          | Error m => transf_function_fallback f env m
+          | OK _ =>
+              if Allocationtarget.check_wf tf
+              then OK tf
+              else transf_function_fallback f env
+                     (msg "ill-formed register allocation")
+          end
       end
   end.
 
@@ -1371,4 +1447,3 @@ Definition transf_fundef (fd: RTL.fundef) : res LTL.fundef :=
 
 Definition transf_program (p: RTL.program) : res LTL.program :=
   transform_partial_program transf_fundef p.
-

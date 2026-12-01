@@ -1336,6 +1336,10 @@ let types_of_variables f tyenv =
         | Some r0 -> compatible_type ty (env r0)
 
 let regalloc f =
+  if not !option_fregalloc then
+    Errors.Error
+      (Errors.msg "the register allocator is turned off (option -fno-regalloc)")
+  else begin
   init_trace();
   reset_temps();
   let f1 = Splitting.rename_function f in
@@ -1384,3 +1388,4 @@ let regalloc f =
                   (name_of_strategy strategy);
         attempt strategy
       in attempt Reuse_temporaries
+  end
