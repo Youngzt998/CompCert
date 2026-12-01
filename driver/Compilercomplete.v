@@ -329,3 +329,33 @@ Definition composition_statements : Prop :=
   /\ transf_rtl_program_optim_compose_statement
   /\ transf_rtl_program_to_asm_compose_statement
   /\ transf_c_program_compose_statement.
+
+(** * The passes from LTL to Asm *)
+
+(** The passes from LTL to Asm, from [Tunneling] to [Asmgen], as
+  [transf_rtl_program_to_asm] applies them after [Allocation]:
+  [Debugvar] under [partial_if].  The statement
+  [transf_ltl_program_to_asm_complete] is about this function. *)
+
+Definition transf_ltl_program_to_asm (p: LTL.program) : res Asm.program :=
+   OK p
+   @@ Tunneling.tunnel_program
+  @@@ Linearize.transf_program
+   @@ CleanupLabels.transf_program
+  @@@ partial_if Compopts.debug Debugvar.transf_program
+  @@@ Stacking.transf_program
+  @@@ Asmgen.transf_program.
+
+(** The passes from LTL to Asm succeed on every well-formed LTL
+  program. *)
+
+Definition transf_ltl_program_to_asm_complete : Prop :=
+  accepts Tunnelingcomplete.wf_program transf_ltl_program_to_asm.
+
+(** [transf_rtl_program_to_asm] is [Allocation] followed by the passes
+  from LTL to Asm. *)
+
+Definition transf_rtl_program_to_asm_eq_statement : Prop :=
+  forall p: RTL.program,
+  transf_rtl_program_to_asm p
+  = Allocation.transf_program p @@@ transf_ltl_program_to_asm.
