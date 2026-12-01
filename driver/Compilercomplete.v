@@ -359,3 +359,31 @@ Definition transf_rtl_program_to_asm_eq_statement : Prop :=
   forall p: RTL.program,
   transf_rtl_program_to_asm p
   = Allocation.transf_program p @@@ transf_ltl_program_to_asm.
+
+(** * The passes from CompCert C to the RTL that enters register allocation *)
+
+(** The passes from CompCert C to RTL followed by the passes over RTL:
+  the thirteen passes from [SimplExpr] to [Unusedglob].  The output is
+  the RTL program to which [Allocation] is applied.  The statement
+  [transf_c_program_to_rtl_optim_complete] is about this function. *)
+
+Definition transf_c_program_to_rtl_optim
+    (p: Csyntax.program) : res RTL.program :=
+  transf_c_program_to_rtl p @@@ transf_rtl_program_optim.
+
+(** The thirteen passes succeed on every well-formed CompCert C
+  program and produce a well-formed RTL program. *)
+
+Definition transf_c_program_to_rtl_optim_complete : Prop :=
+  complete SimplExprcomplete.wf_program transf_c_program_to_rtl_optim
+           Tailcallcomplete.wf_program.
+
+(** [Compiler.transf_c_program] is the thirteen passes followed by the
+  passes from RTL to Asm.  This is the equation that
+  [transf_c_program_eq_statement] and [transf_rtl_program_eq_statement]
+  give together. *)
+
+Definition transf_c_program_optim_eq_statement : Prop :=
+  forall p: Csyntax.program,
+  Compiler.transf_c_program p
+  = transf_c_program_to_rtl_optim p @@@ transf_rtl_program_to_asm.
