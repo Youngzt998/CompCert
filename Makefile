@@ -256,7 +256,21 @@ endif
 
 # All source files
 
-FILES=$(VLIB) $(COMMON) $(BACKEND) $(CFRONTEND) $(DRIVER) $(FLOCQ) \
+# Completeness of the passes (specification; x86, 64 bits only)
+
+ifeq ($(ARCH)-$(BITSIZE),x86-64)
+COMPLETENESS=Completeness.v \
+  Asmgencomplete.v Stackingcomplete.v Debugvarcomplete.v CleanupLabelscomplete.v \
+  Linearizecomplete.v Tunnelingcomplete.v Allocationcomplete.v \
+  Tailcallcomplete.v Inliningcomplete.v Renumbercomplete.v Constpropcomplete.v \
+  CSEcomplete.v Deadcodecomplete.v Unusedglobcomplete.v \
+  RTLgencomplete.v Selectioncomplete.v \
+  Cminorgencomplete.v Cshmgencomplete.v SimplLocalscomplete.v SimplExprcomplete.v
+else
+COMPLETENESS=
+endif
+
+FILES=$(VLIB) $(COMMON) $(BACKEND) $(CFRONTEND) $(DRIVER) $(COMPLETENESS) $(FLOCQ) \
   $(MENHIRLIB) $(PARSER) $(EXPORTLIB)
 
 # Generated source files
