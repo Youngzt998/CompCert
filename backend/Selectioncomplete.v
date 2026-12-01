@@ -196,7 +196,7 @@ Definition labels_wf (f: function) : Prop :=
   /\ incl (gotos_of f.(fn_body)) (labels_of f.(fn_body)).
 
 (** [Selection] fails on a switch unless [Switch.validate_switch]
-  accepts the decision tree built for it.  The validator checks the
+  accepts a decision tree built for it.  The validator checks the
   tree against the table for the values of the selector, from 0 to the
   modulus of its type minus 1.  The clause asks that every key be one
   of these values. *)
@@ -316,59 +316,27 @@ Definition wf_program (p: program) : Prop :=
 
 (** * Completeness of the pass *)
 
-Require Import Switch.
 Require Selection RTLgencomplete.
 
-(** ** The decision trees of switches *)
-
-(** [Selection.compile_switch] builds the decision tree of a switch.
-  It is declared without a definition.  For every [Sswitch],
-  [Selection] calls it on the modulus of the type of the selector, the
-  default exit and the table of cases, and fails unless
-  [Switch.validate_switch] accepts the tree.  A jump table of the tree
-  becomes a jump table of the same length in the CminorSel statement,
-  then in the RTL code that [RTLgen] builds, and the type inference
-  that [Allocation] runs on RTL fails on a jump table that is too
-  long.  The validator does not bound the length of a jump table. *)
-
-(** [jumptables_bounded t]: every jump table of the decision tree [t]
-  has a length that the typing rule [RTLtyping.wt_Ijumptable] accepts. *)
-
-Fixpoint jumptables_bounded (t: comptree) {struct t} : Prop :=
-  match t with
-  | CTaction _ => True
-  | CTifeq _ _ t1 => jumptables_bounded t1
-  | CTiflt _ t1 t2 => jumptables_bounded t1 /\ jumptables_bounded t2
-  | CTjumptable _ _ tbl t1 =>
-      list_length_z tbl * 4 <= Int.max_unsigned /\ jumptables_bounded t1
-  end.
-
-(** The hypothesis on [Selection.compile_switch].  [modulus] is one of
-  the two moduli that [Selection] passes, and every key of the table is
-  a value of the selector, as the clause [switch_keys_in_range] says of
-  the switches of a well-formed program.  The decision tree then passes
-  the validation of [Selection], and its jump tables have a length that
-  [Allocation] accepts. *)
-
-Definition compile_switch_spec : Prop :=
-  forall (modulus: Z) (dfl: nat) (cases: table),
-  modulus = Int.modulus \/ modulus = Int64.modulus ->
-  (forall key act, In (key, act) cases -> 0 <= key < modulus) ->
-  validate_switch modulus dfl cases
-                  (Selection.compile_switch modulus dfl cases) = true
-  /\ jumptables_bounded (Selection.compile_switch modulus dfl cases).
-
-(** ** The statement *)
-
-(** Under the hypothesis on [Selection.compile_switch],
-  [Selection.sel_program] succeeds on every well-formed Cminor program
+(** [Selection.sel_program] succeeds on every well-formed Cminor program
   and produces a well-formed CminorSel program.
 
-  The pass calls three other functions that are declared without a
-  definition, and uses their answers unchecked.  Its errors come from
-  the lookup of the runtime helper functions, from the type inference
-  and from the validation of the decision trees, which are independent
-  of these answers.
+  The pass calls four functions that are declared without a definition.
+
+  [Selection.compile_switch] builds the decision tree of a switch.  The
+  pass uses this tree only if [Switch.validate_switch] accepts it and
+  each of its jump tables has a length that the typing rule
+  [RTLtyping.wt_Ijumptable] accepts ([Selection.jumptables_bounded]).
+  Otherwise the pass uses the tree [Selection.chain_switch], which is
+  computed from the table and the default exit of the switch, holds no
+  jump table, and passes the validation whenever every key of the table
+  is a value of the selector, as the clause [switch_keys_in_range] says
+  (theorem [SelectSwitchproof.chain_switch_valid]).
+
+  The pass uses the answers of the three other functions unchecked.
+  Its errors come from the lookup of the runtime helper functions, from
+  the type inference and from the validation of the decision trees,
+  which are independent of these answers.
 
   [Selection.if_conversion_heuristic] says whether a [Sifthenelse]
   whose branches reduce to the assignment of one variable becomes the
@@ -389,8 +357,7 @@ Definition compile_switch_spec : Prop :=
   a multiplication by a pseudo-inverse of the constant.  Both have the
   type of the operation.
 
-  The statement therefore has no hypothesis on these three functions. *)
+  The statement therefore has no hypothesis on these four functions. *)
 
 Definition transf_program_complete : Prop :=
-  compile_switch_spec ->
   complete wf_program Selection.sel_program RTLgencomplete.wf_program.

@@ -289,6 +289,46 @@ Definition sel_builtin (optid: option ident) (ef: external_function)
 
 Parameter compile_switch: Z -> nat -> table -> comptree.
 
+(** [jumptables_bounded t] checks that every jump table of [t] has a
+  length that the typing rule [RTLtyping.wt_Ijumptable] accepts. *)
+
+Fixpoint jumptables_bounded (t: comptree) : bool :=
+  match t with
+  | CTaction _ => true
+  | CTifeq _ _ t1 => jumptables_bounded t1
+  | CTiflt _ t1 t2 => jumptables_bounded t1 && jumptables_bounded t2
+  | CTjumptable _ _ tbl t1 =>
+      zle (list_length_z tbl * 4) Int.max_unsigned && jumptables_bounded t1
+  end.
+
+(** [chain_switch dfl seen cases] is a decision tree that tests the keys
+  of [cases] one at a time, in the order of the table, skips a key that
+  is in [seen] or was already tested, and ends with the default action
+  [dfl].  It holds no jump table.  [chain_switch dfl nil cases] passes
+  [validate_switch] whenever every key of [cases] is at least 0 and
+  less than the modulus (theorem [chain_switch_valid] in
+  [SelectSwitchproof]). *)
+
+Fixpoint chain_switch (dfl: nat) (seen: list Z) (cases: table) : comptree :=
+  match cases with
+  | nil => CTaction dfl
+  | (key, act) :: rem =>
+      if In_dec zeq key seen
+      then chain_switch dfl seen rem
+      else CTifeq key act (chain_switch dfl (key :: seen) rem)
+  end.
+
+(** The decision tree of a switch.  The tree that [compile_switch]
+  returns is used if it passes validation and its jump tables are not
+  too long.  Otherwise [chain_switch] is used if it passes validation.
+  Otherwise there is no tree and the translation fails. *)
+
+Definition sel_switch_tree (modulus: Z) (dfl: nat) (cases: table) : option comptree :=
+  let t := compile_switch modulus dfl cases in
+  if validate_switch modulus dfl cases t && jumptables_bounded t then Some t else
+  let t' := chain_switch dfl nil cases in
+  if validate_switch modulus dfl cases t' then Some t' else None.
+
 Section SEL_SWITCH.
 
 Variable make_cmp_eq: expr -> Z -> expr.
@@ -442,15 +482,15 @@ Fixpoint sel_stmt (ki: known_idents) (env: typenv) (s: Cminor.stmt) (k: stmt): r
       do body' <- sel_stmt ki env body k; OK (Sblock body')
   | Cminor.Sexit n => OK (Sexit n)
   | Cminor.Sswitch false e cases dfl =>
-      let t := compile_switch Int.modulus dfl cases in
-      if validate_switch Int.modulus dfl cases t
-      then OK (Sswitch (XElet (sel_expr e) (sel_switch_int O t)))
-      else Error (msg "Selection: bad switch (int)")
+      match sel_switch_tree Int.modulus dfl cases with
+      | Some t => OK (Sswitch (XElet (sel_expr e) (sel_switch_int O t)))
+      | None => Error (msg "Selection: bad switch (int)")
+      end
   | Cminor.Sswitch true e cases dfl =>
-      let t := compile_switch Int64.modulus dfl cases in
-      if validate_switch Int64.modulus dfl cases t
-      then OK (Sswitch (XElet (sel_expr e) (sel_switch_long O t)))
-      else Error (msg "Selection: bad switch (long)")
+      match sel_switch_tree Int64.modulus dfl cases with
+      | Some t => OK (Sswitch (XElet (sel_expr e) (sel_switch_long O t)))
+      | None => Error (msg "Selection: bad switch (long)")
+      end
   | Cminor.Sreturn None => OK (Sreturn None)
   | Cminor.Sreturn (Some e) => OK (Sreturn (Some (sel_expr e)))
   | Cminor.Slabel lbl body =>
