@@ -731,7 +731,7 @@ let spillCost n =
 let selectSpill g =
   (*i printf "Attempt spilling\n"; *)
   (* Find a spillable node of minimal cost *)
-  let (n, cost) =
+  let (n, _) =
     DLinkNode.fold
       (fun n (best_node, best_cost as best) ->
         (* Manual inlining of [spillCost] above plus algebraic simplif *)
@@ -743,12 +743,10 @@ let selectSpill g =
         else best)
       g.spillWorklist (DLinkNode.dummy, infinity) in
   assert (n != DLinkNode.dummy);
-  if cost = infinity then begin
-    printf "Warning: spilling unspillable %s\n" (name_of_node n);
-    printf "  spill queue is:";
-    DLinkNode.iter (fun n -> printf " %s" (name_of_node n)) g.spillWorklist;
-    printf "\n"
-  end;
+  (* If every node of the spill worklist has an infinite cost, one of
+     them is selected all the same.  It can still receive a register
+     when colors are assigned.  If it receives a stack slot,
+     [Regalloc] detects it and changes its spilling strategy. *)
   DLinkNode.remove n g.spillWorklist;
   (*i printf "Spilling %s\n" (name_of_node n); *)
   freezeMoves g n;
