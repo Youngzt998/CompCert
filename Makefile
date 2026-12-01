@@ -267,7 +267,7 @@ COMPLETENESS=Completeness.v \
   RTLlimits.v RTLlimitscomplete.v \
   RTLgencomplete.v Selectioncomplete.v \
   Cminorgencomplete.v Cshmgencomplete.v SimplLocalscomplete.v SimplExprcomplete.v \
-  Cwfcheck.v Compilercomplete.v
+  Cwfcheck.v LTLwfcheck.v Compilercomplete.v
 # Proofs of completeness: the files <Name>complete_<part>.v and <Name>completeproof.v.
 # Proofs of soundness of a checker: the files <Name>sound_<part>.v and <Name>soundproof.v
 COMPLETENESS+=$(sort $(notdir $(wildcard \
@@ -284,7 +284,22 @@ endif
 
 WFCHECK=Cwfchecktarget.v
 
-FILES=$(VLIB) $(COMMON) $(BACKEND) $(CFRONTEND) $(DRIVER) $(COMPLETENESS) $(WFCHECK) $(FLOCQ) \
+# The parts of the pass Allocation that the target provides (in
+# $(ARCH)_$(BITSIZE)/ or $(ARCH)/): for x86, 64 bits, the check of the
+# well-formedness of LTL (LTLwfcheck.v) and the register allocation
+# that keeps every pseudo-register in a stack slot (Spillalloc.v);
+# none for the other targets
+
+ALLOCTARGET=Allocationtarget.v
+
+ifeq ($(ARCH)-$(BITSIZE),x86-64)
+ALLOCFILES=Spillalloc.v
+else
+ALLOCFILES=
+endif
+
+FILES=$(VLIB) $(COMMON) $(BACKEND) $(CFRONTEND) $(DRIVER) $(COMPLETENESS) $(WFCHECK) \
+  $(ALLOCTARGET) $(ALLOCFILES) $(FLOCQ) \
   $(MENHIRLIB) $(PARSER) $(EXPORTLIB)
 
 # Generated source files
