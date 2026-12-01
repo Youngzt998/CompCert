@@ -46,7 +46,7 @@ Require Allocation Tailcallcomplete Tunnelingcomplete RTLlimits.
   has a block for every instruction that the entry point of the RTL
   function reaches.  The statement is therefore about the RTL programs
   that are well formed and within the limits of the back end,
-  [RTLlimits.wf_limits], for the budget [RTLlimits.size_budget]. *)
+  [RTLlimits.wf_limits], for the budget [RTLsize.size_budget]. *)
 
 (** ** The statement *)
 
@@ -63,6 +63,6 @@ Require Allocation Tailcallcomplete Tunnelingcomplete RTLlimits.
 
 Definition transf_program_complete : Prop :=
   complete (fun p => Tailcallcomplete.wf_program p
-                     /\ RTLlimits.wf_limits RTLlimits.size_budget p)
+                     /\ RTLlimits.wf_limits RTLsize.size_budget p)
            Allocation.transf_program
            Tunnelingcomplete.wf_program.

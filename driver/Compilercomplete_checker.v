@@ -20,14 +20,14 @@ Local Open Scope error_monad_scope.
 
 (** The check of the clause [wf_rtl_limits].  It applies the passes
   from CompCert C to RTL to the program and runs
-  [RTLlimits.check_limits], for the budget [RTLlimits.size_budget],
+  [RTLlimits.check_limits], for the budget [RTLsize.size_budget],
   on the RTL program that they return.  If this check fails, the
   error message names the clause.  If one of the passes fails, the
   result is the error of this pass. *)
 
 Definition check_rtl_limits (p: Csyntax.program) : res unit :=
   do rp <- transf_c_program_to_rtl p;
-  if RTLlimits.check_limits RTLlimits.size_budget rp
+  if RTLlimits.check_limits RTLsize.size_budget rp
   then OK tt
   else Error (msg "wf_rtl_limits: a function is too large for the back end, or a signature has an argument of type any32").
 
@@ -53,7 +53,7 @@ Proof.
   unfold check_rtl_limits, wf_rtl_limits; intros p CHECK rp TR.
   monadInv CHECK.
   assert (E: x = rp) by congruence. subst x.
-  destruct (RTLlimits.check_limits RTLlimits.size_budget rp) eqn:LIM;
+  destruct (RTLlimits.check_limits RTLsize.size_budget rp) eqn:LIM;
     try discriminate.
   exact (RTLlimitscomplete_checker.check_limits_sound _ _ LIM).
 Qed.

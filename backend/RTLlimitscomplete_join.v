@@ -5,7 +5,7 @@
   [Tailcallcomplete.wf_program], and the statement of the pass on the
   limits says that it keeps [RTLlimits.wf_limits]: for every budget
   ([RTLlimits.keeps_limits]) or, for [Inlining], for the budgets from
-  [RTLlimits.size_budget] on.  The three lemmas of this file give,
+  [RTLsize.size_budget] on.  The three lemmas of this file give,
   from both, the completeness of the pass between the conjunction of
   the two predicates and itself, for the same budgets.  The proof of
   the completeness statement is used as it is. *)

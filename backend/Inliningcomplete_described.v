@@ -622,17 +622,21 @@ End DESCRIBED.
 
 (** * The output of the pass on a function *)
 
-Theorem transf_function_described_holds:
-  forall p id f f',
+(** The function built with an environment whose functions are
+  functions of the environment of the pass. *)
+
+Lemma build_function_described:
+  forall p fe id f f',
   (forall id' g, In (id', Gfun (Internal g)) p.(prog_defs) -> exists env, wt_function g env) ->
   In (id, Gfun (Internal f)) p.(prog_defs) ->
-  transf_function (funenv_program p) f = OK f' ->
+  fenv_agree (funenv_program p) fe ->
+  build_function fe f = OK f' ->
   exists env, output_described p env f f'.
 Proof.
-  intros p id f f' TYP IN TF.
+  intros p fe id f f' TYP IN FE TF.
   destruct (TYP id f IN) as [envf WTF].
-  unfold transf_function in TF.
-  destruct (expand_function (funenv_program p) f initstate) as [ctx0 s I] eqn:EF.
+  unfold build_function in TF.
+  destruct (expand_function fe f initstate) as [ctx0 s I] eqn:EF.
   destruct (zlt (st_stksize s) Ptrofs.max_unsigned); inv TF.
   unfold expand_function in EF. cbv zeta in EF.
   destruct (bind_inversion _ _ _ _ _ _ _ _ EF) as (dpc0 & s1 & i1 & i2 & A & B). clear EF.
@@ -647,8 +651,6 @@ Proof.
                      (Pos.add 1%positive (max_pc_function f))
                      (PTree.empty instruction) 0).
   change (exists env, output_described p env f F).
-  assert (FE: fenv_agree (funenv_program p) (funenv_program p)).
-  { red; auto. }
   assert (RO: run_ok p F ctx f s0 s envf).
   { constructor.
     - simpl. apply Ple_refl.
@@ -664,7 +666,7 @@ Proof.
     - exists id; auto.
     - exists envf; split; auto. intros r LE. unfold sreg; simpl. rewrite shiftpos_one. auto.
     - red; simpl. auto. }
-  destruct (expand_cfg_described p F TYP (funenv_program p) ctx f s0 xx s i5 envf E FE RO)
+  destruct (expand_cfg_described p F TYP fe ctx f s0 xx s i5 envf E FE RO)
     as (CB & env & AG & CD & ND).
   exists env. split; [reflexivity | split].
   - exists ctx. split; [reflexivity | split; [reflexivity | exact CD]].
@@ -673,4 +675,21 @@ Proof.
     + destruct (plt pc (st_nextnode s)); auto.
       assert (FC': (st_code s)!pc = Some i) by exact FC.
       rewrite CB in FC' by extlia. discriminate.
+Qed.
+
+(** The output of the pass: the function built with the environment of
+  the pass, or the function built with the empty environment. *)
+
+Theorem transf_function_described_holds:
+  forall p id f f',
+  (forall id' g, In (id', Gfun (Internal g)) p.(prog_defs) -> exists env, wt_function g env) ->
+  In (id, Gfun (Internal f)) p.(prog_defs) ->
+  transf_function (funenv_program p) f = OK f' ->
+  exists env, output_described p env f f'.
+Proof.
+  intros p id f f' TYP IN TF.
+  destruct (transf_function_inv _ _ _ TF) as [[B W] | B].
+- eapply build_function_described; eauto. red; auto.
+- eapply build_function_described; eauto.
+  red; intros id0 g G. rewrite PTree.gempty in G; discriminate.
 Qed.

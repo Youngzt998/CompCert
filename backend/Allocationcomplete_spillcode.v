@@ -17,7 +17,7 @@
     below the length of the numbered list.  The offset of the slot of
     a pseudo-register is therefore nonnegative, even, and at most
     twice this length.
-  - The size of a function ([RTLlimits.function_size]) bounds the
+  - The size of a function ([RTLsize.function_size]) bounds the
     weight of each of its instructions and the length of the list
     [Spillalloc.regs_of_function]. *)
 

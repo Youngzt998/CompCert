@@ -273,7 +273,7 @@ Lemma block_instr_debug_var:
   forall ri i v,
   block_instr ri i ->
   In v (CleanupLabelscomplete.debug_setvar_ident (Tunnelingcomplete.linear_of_ltl_instr i)) ->
-  In v (RTLlimits.debug_setvar_ident ri).
+  In v (RTLsize.debug_setvar_ident ri).
 Proof.
   intros ri i v B IN. inv B; simpl in IN; try contradiction.
 - destruct i; simpl in H; try contradiction; simpl in IN; contradiction.
@@ -302,14 +302,14 @@ Theorem spillalloc_debug_vars:
   forall f env,
   CleanupLabelscomplete.debug_var_count
     (Tunnelingcomplete.ltl_as_linear (fst (Spillalloc.transf_function f env)))
-  <= RTLlimits.debug_var_count f.
+  <= RTLsize.debug_var_count f.
 Proof.
   intros f env.
-  unfold CleanupLabelscomplete.debug_var_count, RTLlimits.debug_var_count.
+  unfold CleanupLabelscomplete.debug_var_count, RTLsize.debug_var_count.
   set (tf := fst (Spillalloc.transf_function f env)).
   set (l := flat_map CleanupLabelscomplete.debug_setvar_ident
                      (Linear.fn_code (Tunnelingcomplete.ltl_as_linear tf))).
-  set (s := RTLlimits.debug_vars (RTL.fn_code f)).
+  set (s := RTLsize.debug_vars (RTL.fn_code f)).
   assert (INCL: incl (nodup peq l) (map fst (PTree.elements s))).
   { intros v IN. apply nodup_In in IN. unfold l in IN.
     apply in_flat_map in IN. destruct IN as (li & INL & INV).

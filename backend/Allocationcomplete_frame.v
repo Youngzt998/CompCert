@@ -23,7 +23,7 @@
 
   The frame therefore has at most [16 * function_size f + 600] bytes
   in addition to the stack data of [f], for either value of
-  [Archi.win64].  The clause [RTLlimits.wf_size] bounds the size of
+  [Archi.win64].  The clause [RTLsize.wf_size] bounds the size of
   [f], and the clause [wf_stacksize] of the predicate of RTL bounds
   its stack data. *)
 
