@@ -1131,6 +1131,12 @@ Module Type BBLOCK_SOLVER.
     fixpoint code successors transf entrypoint = Some res ->
     P res!!pc.
 
+  (** The solver returns a result on every input. *)
+
+  Axiom fixpoint_defined:
+    forall A (code: PTree.t A) successors transf entrypoint,
+    exists res, fixpoint code successors transf entrypoint = Some res.
+
 End BBLOCK_SOLVER.
 
 (** The implementation of the ``extended basic block'' solver is a
@@ -1140,6 +1146,36 @@ Module BBlock_solver(LAT: ORDERED_TYPE_WITH_TOP):
                         BBLOCK_SOLVER with Module L := LAT.
 
 Module L := LAT.
+
+(** The invariance property of [PrimIter.iter], for any number of
+  steps.  [PrimIter.iterate_prop] states it for
+  [PrimIter.num_iterations] steps. *)
+
+Section ITER_PROP.
+
+Variables A B: Type.
+Variable step: A -> B + A.
+Variable P: A -> Prop.
+Variable Q: B -> Prop.
+
+Hypothesis step_prop:
+  forall a : A, P a ->
+  match step a with inl b => Q b | inr a' => P a' end.
+
+Lemma iter_prop:
+  forall n a acc b, P a -> PrimIter.iter A B step n a acc = Some b -> Q b.
+Proof.
+  apply (well_founded_ind Plt_wf
+         (fun p => forall a acc b, P a -> PrimIter.iter A B step p a acc = Some b -> Q b)).
+  intros. destruct acc; simpl in H1.
+  destruct (peq x 1). discriminate.
+  specialize (step_prop a H0).
+  destruct (step a) as [b'|a'] eqn:?.
+  inv H1. auto.
+  eapply H with (y := Pos.pred x) (a := a'). apply Ppred_Plt; auto. auto. eauto.
+Qed.
+
+End ITER_PROP.
 
 Section Solver.
 
@@ -1230,11 +1266,29 @@ Definition basic_block_list (bb: bbmap) : list positive :=
   PTree.fold (fun l pc instr => if bb pc then pc :: l else l)
              code nil.
 
+(** The iteration is given a number of steps computed from the code:
+  the number of nodes, plus the number of elements of their successor
+  lists, plus 2.  This is enough for the iteration to return a result
+  (theorem [fixpoint_defined] below).  Indeed, each program point is
+  extracted from the worklist at most once: a basic block head is in
+  the worklist at the beginning only, and any other point enters the
+  worklist at most once, when its unique predecessor is extracted.
+  The points extracted are nodes or successors of nodes.  Hence the
+  iteration performs at most one step per node and per element of a
+  successor list, then one last step that finds the worklist empty.
+  [PrimIter.iter n] performs up to [n - 1] steps. *)
+
+Definition num_steps : positive :=
+  PTree.fold1 (fun n instr =>
+                 fold_left (fun n s => Pos.succ n) (successors instr) (Pos.succ n))
+              code 2%positive.
+
 (** The computation of the approximate solution. *)
 
 Definition fixpoint : option result :=
   let bb := basic_block_map in
-  PrimIter.iterate _ _ (step bb) (mkstate (PMap.init L.top) (basic_block_list bb)).
+  PrimIter.iter _ _ (step bb) num_steps (mkstate (PMap.init L.top) (basic_block_list bb))
+                (Plt_wf num_steps).
 
 (** ** Properties of predecessors and multiple-predecessors nodes *)
 
@@ -1436,7 +1490,7 @@ Lemma analyze_invariant:
   state_invariant (mkstate res nil).
 Proof.
   unfold fixpoint; intros. pattern res.
-  eapply (PrimIter.iterate_prop _ _ (step basic_block_map)
+  eapply (iter_prop _ _ (step basic_block_map)
            state_invariant).
 
   intros st INV. destruct st as [stin stwrk].
@@ -1446,7 +1500,7 @@ Proof.
   eapply propagate_successors_invariant; eauto.
   eapply propagate_successors_invariant_2; eauto.
 
-  eauto. apply initial_state_invariant.
+  apply initial_state_invariant. eauto.
 Qed.
 
 (** ** Correctness of the returned solution *)
@@ -1503,7 +1557,7 @@ Theorem fixpoint_invariant:
   forall res pc, fixpoint = Some res -> P res!!pc.
 Proof.
   unfold fixpoint; intros. pattern res.
-  eapply (PrimIter.iterate_prop _ _ (step basic_block_map) Pstate).
+  eapply (iter_prop _ _ (step basic_block_map) Pstate); [ | | eauto].
 
   intros st PS. unfold step. destruct (st.(worklist)).
   apply PS.
@@ -1513,8 +1567,381 @@ Proof.
   apply propagate_successors_P. eauto. auto.
   auto.
 
-  eauto.
   red; intro; simpl. rewrite PMap.gi. apply Ptop.
+Qed.
+
+(** ** Existence of the result *)
+
+(** The list of the nodes of the code and of their successors.
+  [num_steps] is the length of this list plus 2. *)
+
+Definition nodes_and_successors : list positive :=
+  PTree.fold (fun l pc instr => pc :: successors instr ++ l) code nil.
+
+Lemma fold_left_succ_length:
+  forall (l: list positive) (n: positive),
+  Pos.to_nat (fold_left (fun n s => Pos.succ n) l n) = (Pos.to_nat n + length l)%nat.
+Proof.
+  induction l; simpl; intros.
+  lia.
+  rewrite IHl. rewrite Pos2Nat.inj_succ. lia.
+Qed.
+
+Lemma num_steps_length:
+  Pos.to_nat num_steps = (length nodes_and_successors + 2)%nat.
+Proof.
+  assert (REC: forall (elts: list (positive * A)) (n: positive) (l: list positive),
+    (Pos.to_nat
+       (fold_left (fun n p => fold_left (fun n s => Pos.succ n) (successors (snd p)) (Pos.succ n))
+                  elts n)
+     + length l
+     = Pos.to_nat n
+       + length (fold_left (fun l p => fst p :: successors (snd p) ++ l) elts l))%nat).
+  { induction elts as [ | [pc instr] elts]; simpl; intros.
+    lia.
+    specialize (IHelts (fold_left (fun n s => Pos.succ n) (successors instr) (Pos.succ n))
+                       (pc :: successors instr ++ l)).
+    rewrite fold_left_succ_length in IHelts. rewrite Pos2Nat.inj_succ in IHelts.
+    simpl in IHelts. rewrite app_length in IHelts. lia. }
+  unfold num_steps, nodes_and_successors. rewrite PTree.fold1_spec, PTree.fold_spec.
+  generalize (REC (PTree.elements code) 2%positive nil). simpl length at 1.
+  change (Pos.to_nat 2) with 2%nat. lia.
+Qed.
+
+Lemma in_nodes_and_successors:
+  forall pc instr,
+  code!pc = Some instr ->
+  In pc nodes_and_successors /\ incl (successors instr) nodes_and_successors.
+Proof.
+  intros pc instr. unfold nodes_and_successors.
+  apply PTree_Properties.fold_rec with
+    (P := fun m l => m!pc = Some instr -> In pc l /\ incl (successors instr) l).
+  intros. apply H0. rewrite H; auto.
+  rewrite PTree.gempty; congruence.
+  intros m a k v NONE FINAL IH GET. rewrite PTree.gsspec in GET. destruct (peq pc k).
+  inv GET. split. left; auto. intros x IN. right. apply in_or_app; auto.
+  destruct (IH GET) as [IN INCL]. split. right; apply in_or_app; auto.
+  intros x I; right; apply in_or_app; auto.
+Qed.
+
+(** A program point that occurs twice in the successor list of a node
+  occurs twice in its list of predecessors and is therefore a basic
+  block head. *)
+
+Lemma successors_list_set:
+  forall pred to l s,
+  (PTree.set to l pred)!!!s = if peq s to then l else pred!!!s.
+Proof.
+  intros. unfold successors_list. rewrite PTree.gsspec. destruct (peq s to); auto.
+Qed.
+
+Lemma add_successors_count:
+  forall tolist from pred s x,
+  (count_occ peq (add_successors pred from tolist)!!!s x
+   = (if peq x from then count_occ peq tolist s else 0) + count_occ peq pred!!!s x)%nat.
+Proof.
+  induction tolist as [ | to rem IH]; simpl; intros.
+  destruct (peq x from); lia.
+  rewrite IH. rewrite successors_list_set.
+  destruct (peq s to); subst; simpl;
+  repeat (match goal with
+          | [ |- context [if peq ?a ?b then _ else _] ] => destruct (peq a b)
+          end);
+  try congruence; try lia.
+Qed.
+
+Lemma predecessors_count:
+  forall pc instr s,
+  code!pc = Some instr ->
+  (count_occ peq (successors instr) s <= count_occ peq predecessors!!!s pc)%nat.
+Proof.
+  intros pc instr s. unfold predecessors, make_predecessors.
+  apply PTree_Properties.fold_rec with
+    (P := fun m preds =>
+            m!pc = Some instr ->
+            (count_occ peq (successors instr) s <= count_occ peq preds!!!s pc)%nat).
+  intros. apply H0. rewrite H; auto.
+  rewrite PTree.gempty; congruence.
+  intros m a k v NONE FINAL IH GET. rewrite add_successors_count.
+  rewrite PTree.gsspec in GET. destruct (peq pc k).
+  inv GET. lia.
+  specialize (IH GET). lia.
+Qed.
+
+Lemma repeated_successor:
+  forall pc instr s,
+  code!pc = Some instr -> (2 <= count_occ peq (successors instr) s)%nat ->
+  basic_block_map s = true.
+Proof.
+  intros. exploit predecessors_count; eauto. intro CNT.
+  unfold basic_block_map, is_basic_block_head. destruct (peq s entrypoint); auto.
+  fold predecessors.
+  destruct (predecessors!!!s) as [ | p [ | q l]] eqn:L; try rewrite L in CNT; auto.
+  simpl in CNT; lia.
+  simpl in CNT. destruct (peq p pc); simpl in CNT; lia.
+Qed.
+
+(** The program points that a step adds to the worklist: the successors
+  that are not basic block heads, each of them once. *)
+
+Lemma propagate_successors_worklist:
+  forall bb succs l st,
+  (propagate_successors bb succs l st).(worklist)
+  = rev (filter (fun s => negb (bb s)) succs) ++ st.(worklist).
+Proof.
+  induction succs as [ | s1 sl IH]; simpl; intros. auto.
+  destruct (bb s1) eqn:B; simpl.
+  apply IH.
+  rewrite IH. simpl. rewrite <- app_assoc. auto.
+Qed.
+
+Lemma filter_norepet:
+  forall (f: positive -> bool) (l: list positive),
+  (forall s, In s l -> f s = true -> (count_occ peq l s <= 1)%nat) ->
+  list_norepet (filter f l).
+Proof.
+  induction l as [ | a l IH]; simpl; intros H. constructor.
+  assert (NR: list_norepet (filter f l)).
+  { apply IH. intros s IN FS. exploit (H s); auto. destruct (peq a s); lia. }
+  destruct (f a) eqn:FA; auto.
+  constructor; auto.
+  intro IN. apply filter_In in IN. destruct IN as [IN _].
+  exploit (H a); auto. rewrite peq_true.
+  destruct (count_occ_In peq l a) as [CI _]. specialize (CI IN). lia.
+Qed.
+
+Lemma added_norepet:
+  forall pc instr,
+  code!pc = Some instr ->
+  list_norepet (filter (fun s => negb (basic_block_map s)) (successors instr)).
+Proof.
+  intros. apply filter_norepet. intros s IN NB.
+  destruct (le_lt_dec (count_occ peq (successors instr) s) 1); auto.
+  rewrite (repeated_successor pc instr s) in NB by auto. discriminate.
+Qed.
+
+(** The initial worklist: basic block heads that are nodes of the code,
+  each of them once. *)
+
+Lemma basic_block_list_charact:
+  forall bb,
+  list_norepet (basic_block_list bb)
+  /\ forall pc, In pc (basic_block_list bb) -> bb pc = true /\ exists instr, code!pc = Some instr.
+Proof.
+  intros bb. unfold basic_block_list.
+  apply PTree_Properties.fold_rec with
+    (P := fun m l =>
+            list_norepet l
+            /\ forall pc, In pc l -> bb pc = true /\ exists instr, m!pc = Some instr).
+  intros m m' a EXT [NR SPEC]. split; auto.
+  intros pc IN. destruct (SPEC pc IN) as [B [i G]].
+  split; auto. exists i. rewrite <- EXT; auto.
+  split. constructor. simpl; tauto.
+  intros m a k v NONE FINAL [NR SPEC]. destruct (bb k) eqn:B.
+  split.
+  constructor; auto. intro IN. destruct (SPEC k IN) as [_ [i G]]. congruence.
+  intros pc [E | IN].
+  subst. split; auto. exists v. apply PTree.gss.
+  destruct (SPEC pc IN) as [B' [i G]]. split; auto.
+  exists i. rewrite PTree.gso; auto. congruence.
+  split; auto. intros pc IN. destruct (SPEC pc IN) as [B' [i G]]. split; auto.
+  exists i. rewrite PTree.gso; auto. congruence.
+Qed.
+
+(** The invariant that bounds the number of steps relates the state of
+  the iteration with the list [visited] of the program points extracted
+  from the worklist so far:
+- No program point occurs twice in [visited] and the worklist taken
+  together.
+- These program points are nodes or successors of nodes.
+- Those that are not basic block heads are successors of nodes
+  in [visited].
+*)
+
+Record visited_invariant (visited: list positive) (st: state) : Prop :=
+  mk_visited_invariant {
+    vi_norepet: list_norepet (visited ++ st.(worklist));
+    vi_incl: incl (visited ++ st.(worklist)) nodes_and_successors;
+    vi_pred: forall s, In s (visited ++ st.(worklist)) -> basic_block_map s = false ->
+             exists p instr, In p visited /\ code!p = Some instr /\ In s (successors instr)
+  }.
+
+Lemma initial_visited_invariant:
+  visited_invariant nil (mkstate (PMap.init L.top) (basic_block_list basic_block_map)).
+Proof.
+  destruct (basic_block_list_charact basic_block_map) as [NR SPEC]. constructor; simpl.
+  auto.
+  red; intros pc IN. destruct (SPEC pc IN) as [_ [i G]].
+  exact (proj1 (in_nodes_and_successors pc i G)).
+  intros s IN NB. destruct (SPEC s IN) as [B _]. congruence.
+Qed.
+
+Lemma step_visited_invariant:
+  forall visited st st',
+  visited_invariant visited st -> step basic_block_map st = inr _ st' ->
+  exists pc, visited_invariant (pc :: visited) st'.
+Proof.
+  intros visited st st' [NR INCL PRED] STEP. unfold step in STEP.
+  destruct st as [av wl]; simpl in *. destruct wl as [ | pc rem]; try discriminate.
+  exists pc.
+  (* The program points added to the worklist *)
+  assert (ADDED: exists W,
+            st'.(worklist) = W ++ rem
+            /\ list_norepet W
+            /\ forall s, In s W ->
+               basic_block_map s = false
+               /\ exists instr, code!pc = Some instr /\ In s (successors instr)).
+  { destruct (code!pc) as [instr|] eqn:CODE; inv STEP.
+  - exists (rev (filter (fun s => negb (basic_block_map s)) (successors instr))).
+    split. apply propagate_successors_worklist.
+    split. apply list_norepet_rev. eapply added_norepet; eauto.
+    intros s IN. apply in_rev in IN. apply filter_In in IN. destruct IN as [IN NB].
+    split. destruct (basic_block_map s); auto; discriminate.
+    exists instr; auto.
+  - exists nil; simpl. split. auto. split. constructor. tauto. }
+  destruct ADDED as (W & WL & WNR & WIN).
+  rewrite list_norepet_app in NR. destruct NR as (NR1 & NR2 & DISJ).
+  inversion NR2 as [ | ? ? NOTREM NRREM]; subst.
+  assert (NOTVIS: ~ In pc visited).
+  { intro IN. exact (DISJ pc pc IN (in_eq pc rem) eq_refl). }
+  (* They are neither in the worklist nor extracted already *)
+  assert (FRESH: forall s, In s W -> s <> pc /\ ~ In s visited /\ ~ In s rem).
+  { intros s IN. destruct (WIN s IN) as (NB & instr & CODE & SUCC).
+    assert (OTHER: ~ In s (visited ++ pc :: rem)).
+    { intro IN'. destruct (PRED s IN' NB) as (p & i & INP & CP & SUCC').
+      assert (p <> pc) by congruence.
+      rewrite (multiple_predecessors s p i pc instr) in NB by auto. discriminate. }
+    rewrite in_app in OTHER; simpl in OTHER. intuition auto. }
+  constructor; rewrite WL.
+- (* no repetition *)
+  simpl. constructor.
+  rewrite ! in_app. intros [IN | [IN | IN]]; auto. destruct (FRESH pc IN); auto.
+  apply list_norepet_append; auto.
+  apply list_norepet_append; auto.
+  red; intros x y IX IY EQ; subst y. destruct (FRESH x IX) as (_ & _ & F); auto.
+  red; intros x y IX IY EQ; subst y. rewrite in_app in IY. destruct IY as [IY | IY].
+  destruct (FRESH x IY) as (_ & F & _); auto.
+  exact (DISJ x x IX (in_cons pc x rem IY) eq_refl).
+- (* nodes or successors of nodes *)
+  red; intros x IN. simpl in IN. rewrite ! in_app in IN.
+  destruct IN as [EQ | [IN | [IN | IN]]].
+  apply INCL. rewrite in_app; simpl; auto.
+  apply INCL. rewrite in_app; auto.
+  destruct (WIN x IN) as (_ & instr & CODE & SUCC).
+  apply (proj2 (in_nodes_and_successors pc instr CODE)); auto.
+  apply INCL. rewrite in_app; simpl; auto.
+- (* successors of extracted nodes *)
+  intros s IN NB. simpl in IN. rewrite ! in_app in IN.
+  assert (OLD: In s (visited ++ pc :: rem) ->
+               exists p instr,
+               In p (pc :: visited) /\ code!p = Some instr /\ In s (successors instr)).
+  { intros IN'. destruct (PRED s IN' NB) as (p & i & INP & CP & SUCC).
+    exists p, i; simpl; auto. }
+  destruct IN as [EQ | [IN | [IN | IN]]].
+  apply OLD. rewrite in_app; simpl; auto.
+  apply OLD. rewrite in_app; auto.
+  destruct (WIN s IN) as (_ & instr & CODE & SUCC). exists pc, instr; simpl; auto.
+  apply OLD. rewrite in_app; simpl; auto.
+Qed.
+
+(** Consequently, the number of program points extracted from the
+  worklist is at most the number of nodes and of their successors. *)
+
+Lemma list_norepet_NoDup:
+  forall (l: list positive), list_norepet l -> NoDup l.
+Proof.
+  induction 1; constructor; auto.
+Qed.
+
+Lemma visited_bound:
+  forall visited st,
+  visited_invariant visited st ->
+  (length visited <= length nodes_and_successors)%nat.
+Proof.
+  intros visited st [NR INCL _]. apply NoDup_incl_length.
+  apply list_norepet_NoDup. eapply list_norepet_append_left; eauto.
+  red; intros x IN. apply INCL. apply in_or_app; auto.
+Qed.
+
+(** The iteration returns a result as soon as its number of steps is at
+  least the number of nodes and of their successors that are not
+  extracted yet, plus 2. *)
+
+Lemma iter_defined:
+  forall n visited st acc,
+  visited_invariant visited st ->
+  (length nodes_and_successors - length visited + 2 <= Pos.to_nat n)%nat ->
+  exists res, PrimIter.iter _ _ (step basic_block_map) n st acc = Some res.
+Proof.
+  intros n. pattern n. apply (well_founded_ind Plt_wf).
+  intros x IH visited st acc INV BOUND.
+  destruct acc; simpl.
+  destruct (peq x 1) as [E | NE].
+  subst x. simpl in BOUND. lia.
+  destruct (step basic_block_map st) as [res | st'] eqn:STEP.
+  exists res; auto.
+  exploit step_visited_invariant; eauto. intros (pc & INV').
+  exploit visited_bound. eexact INV'. simpl; intro LE.
+  apply IH with (visited := pc :: visited). apply Ppred_Plt; auto. auto.
+  rewrite Pos2Nat.inj_pred by lia. simpl. lia.
+Qed.
+
+Theorem fixpoint_defined:
+  exists res, fixpoint = Some res.
+Proof.
+  unfold fixpoint. apply iter_defined with (visited := nil).
+  apply initial_visited_invariant.
+  rewrite num_steps_length. simpl. lia.
+Qed.
+
+(** ** Independence from the number of steps *)
+
+(** An iteration that returns a result returns the same result when
+  given more steps. *)
+
+Lemma iter_monotone:
+  forall n st res acc,
+  PrimIter.iter _ _ (step basic_block_map) n st acc = Some res ->
+  forall n' acc', Ple n n' ->
+  PrimIter.iter _ _ (step basic_block_map) n' st acc' = Some res.
+Proof.
+  intros n. pattern n. apply (well_founded_ind Plt_wf).
+  intros x IH st res acc ITER n' acc' LE.
+  destruct acc, acc'; simpl in ITER; simpl.
+  destruct (peq x 1) as [E | NE]. discriminate.
+  destruct (peq n' 1) as [E' | NE']. extlia.
+  destruct (step basic_block_map st) as [res' | st'] eqn:STEP. auto.
+  eapply IH with (y := Pos.pred x). apply Ppred_Plt; auto. eauto. extlia.
+Qed.
+
+(** Therefore, [fixpoint] returns the result of the iteration started
+  from the same state with any other number of steps, whenever the
+  latter returns a result. *)
+
+Lemma fixpoint_iter:
+  forall n acc res,
+  PrimIter.iter _ _ (step basic_block_map) n
+                (mkstate (PMap.init L.top) (basic_block_list basic_block_map)) acc = Some res ->
+  fixpoint = Some res.
+Proof.
+  intros n acc res ITER. destruct fixpoint_defined as [res' FIX]. unfold fixpoint in *.
+  destruct (plt num_steps n) as [LT | GE].
+  rewrite (iter_monotone _ _ _ _ FIX n acc) in ITER by extlia. congruence.
+  eapply iter_monotone; eauto. extlia.
+Qed.
+
+(** In particular, [fixpoint] agrees with [PrimIter.iterate], the
+  iteration that is given [PrimIter.num_iterations] steps, whenever
+  the latter returns a result. *)
+
+Theorem fixpoint_iterate:
+  forall res,
+  PrimIter.iterate _ _ (step basic_block_map)
+                   (mkstate (PMap.init L.top) (basic_block_list basic_block_map)) = Some res ->
+  fixpoint = Some res.
+Proof.
+  intros. apply fixpoint_iter with PrimIter.num_iterations (Plt_wf PrimIter.num_iterations).
+  auto.
 Qed.
 
 End Solver.
