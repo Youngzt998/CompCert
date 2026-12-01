@@ -381,5 +381,162 @@ and is_constant_lval env e =
       is_constant_init env i
   | _ -> false
 
+(* Evaluation of integer constant expressions.
+   Reference: ISO C99 section 6.6, paragraphs 4 and 6.
+   An integer constant expression has integer type.  Its operands are
+   integer constants, enumeration constants, character constants,
+   [sizeof] expressions, and floating constants that are the immediate
+   operands of casts.  Its casts convert arithmetic types to integer
+   types.  It evaluates to a constant in the range of representable
+   values of its type.
+
+   [integer_constant_expr env e] is the value of [e] if [e] is an
+   integer constant expression, and [None] otherwise.  It is [None] if
+   an operation of [e], evaluated or not, overflows at a signed type,
+   divides by zero, shifts by an amount that is negative or not less
+   than the width of its type, or shifts a negative value to the left.
+   Floating constants are not evaluated: the result is [None] if [e]
+   has one.
+   [integer_expr] above evaluates more expressions than these and lets
+   an operation at a signed type wrap around. *)
+
+let integer_constant_expr env e =
+  let ikind_of ty =
+    match unroll env ty with
+    | TInt(ik, _) -> ik
+    | TEnum(_, _) -> enum_ikind
+    | _ -> raise Notconst in
+  (* Operations on 64-bit integers that fail if the result overflows *)
+  let add n1 n2 =
+    let n = Int64.add n1 n2 in
+    if (n1 >= 0L) = (n2 >= 0L) && (n >= 0L) <> (n1 >= 0L)
+    then raise Notconst else n
+  and sub n1 n2 =
+    let n = Int64.sub n1 n2 in
+    if (n1 >= 0L) <> (n2 >= 0L) && (n >= 0L) <> (n1 >= 0L)
+    then raise Notconst else n
+  and mul n1 n2 =
+    let n = Int64.mul n1 n2 in
+    if n1 <> 0L && (Int64.div n n1 <> n2 || (n1 = -1L && n2 = Int64.min_int))
+    then raise Notconst else n
+  and div n1 n2 =
+    if n1 = Int64.min_int && n2 = -1L
+    then raise Notconst else Int64.div n1 n2
+  and shl n1 n2 =
+    let n = Int64.shift_left n1 (Int64.to_int n2) in
+    if n < 0L || Int64.shift_right n (Int64.to_int n2) <> n1
+    then raise Notconst else n in
+  (* The result [n] of an operation at the signed type of kind [ik] is
+     in the range of the type *)
+  let in_range ik n =
+    if normalize_int n ik <> n then raise Notconst else n in
+  (* The result of an addition, a subtraction or a multiplication at
+     the type of kind [ik].  [exact] is the operation that fails on
+     overflow, [modular] the one that wraps around. *)
+  let arith ik exact modular n1 n2 =
+    if is_signed_ikind ik
+    then in_range ik (exact n1 n2)
+    else normalize_int (modular n1 n2) ik in
+  let of_bool b = if b then 1L else 0L in
+  let rec eval e =
+    let ik = ikind_of e.etyp in
+    match e.edesc with
+    | EConst(CInt(n, _, _) | CEnum(_, n)) ->
+        normalize_int n ik
+    | ESizeof ty ->
+        begin match sizeof env ty with
+        | Some n -> normalize_int (Int64.of_int n) ik
+        | None -> raise Notconst
+        end
+    | EUnop(Oplus, e1) ->
+        normalize_int (eval e1) ik
+    | EUnop(Ominus, e1) ->
+        arith ik sub Int64.sub 0L (normalize_int (eval e1) ik)
+    | EUnop(Onot, e1) ->
+        normalize_int (Int64.lognot (eval e1)) ik
+    | EUnop(Olognot, e1) ->
+        of_bool (eval e1 = 0L)
+    | EBinop(Ologand, e1, e2, _) ->
+        let n1 = eval e1 in
+        let n2 = eval e2 in
+        of_bool (n1 <> 0L && n2 <> 0L)
+    | EBinop(Ologor, e1, e2, _) ->
+        let n1 = eval e1 in
+        let n2 = eval e2 in
+        of_bool (n1 <> 0L || n2 <> 0L)
+    | EBinop((Oshl | Oshr) as op, e1, e2, ty) ->
+        let ikop = ikind_of ty in
+        let n1 = normalize_int (eval e1) ikop in
+        let n2 = eval e2 in
+        if n2 < 0L || n2 >= Int64.of_int (8 * sizeof_ikind ikop) then
+          raise Notconst;
+        if is_signed_ikind ikop then begin
+          if op = Oshr then Int64.shift_right n1 (Int64.to_int n2)
+          else if n1 < 0L then raise Notconst
+          else in_range ikop (shl n1 n2)
+        end else begin
+          if op = Oshr then Int64.shift_right_logical n1 (Int64.to_int n2)
+          else normalize_int (Int64.shift_left n1 (Int64.to_int n2)) ikop
+        end
+    | EBinop(op, e1, e2, ty) ->
+        let ikop = ikind_of ty in
+        let signed = is_signed_ikind ikop in
+        let n1 = normalize_int (eval e1) ikop in
+        let n2 = normalize_int (eval e2) ikop in
+        let cmp = if signed then compare n1 n2
+                  else int64_unsigned_compare n1 n2 in
+        begin match op with
+        | Oadd -> arith ikop add Int64.add n1 n2
+        | Osub -> arith ikop sub Int64.sub n1 n2
+        | Omul -> arith ikop mul Int64.mul n1 n2
+        | Odiv ->
+            if n2 = 0L then raise Notconst;
+            if signed then in_range ikop (div n1 n2)
+            else int64_unsigned_div n1 n2
+        | Omod ->
+            if n2 = 0L then raise Notconst;
+            if signed then begin
+              ignore (in_range ikop (div n1 n2));
+              Int64.rem n1 n2
+            end else int64_unsigned_mod n1 n2
+        | Oand -> Int64.logand n1 n2
+        | Oor -> Int64.logor n1 n2
+        | Oxor -> Int64.logxor n1 n2
+        | Oeq -> of_bool (cmp = 0)
+        | One -> of_bool (cmp <> 0)
+        | Olt -> of_bool (cmp < 0)
+        | Ogt -> of_bool (cmp > 0)
+        | Ole -> of_bool (cmp <= 0)
+        | Oge -> of_bool (cmp >= 0)
+        | _ -> raise Notconst
+        end
+    | EConditional(e1, e2, e3) ->
+        let n1 = eval e1 in
+        let n2 = eval e2 in
+        let n3 = eval e3 in
+        normalize_int (if n1 <> 0L then n2 else n3) ik
+    | ECast(_, e1) ->
+        normalize_int (eval e1) ik
+    | _ ->
+        raise Notconst
+  in
+  try Some(eval e) with Notconst -> None
+
+(* Recognition of null pointer constants.
+   Reference: ISO C99 section 6.3.2.3, paragraph 3.
+   A null pointer constant is an integer constant expression with the
+   value 0, or such an expression cast to type [void *]. *)
+
+let is_null_pointer_constant env e =
+  let is_zero e = integer_constant_expr env e = Some 0L in
+  is_zero e ||
+  match e.edesc with
+  | ECast(ty, e1) ->
+      begin match unroll env ty with
+      | TPtr(ty', []) -> unroll env ty' = TVoid [] && is_zero e1
+      | _ -> false
+      end
+  | _ -> false
+
 
 

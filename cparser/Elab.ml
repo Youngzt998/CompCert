@@ -2390,10 +2390,39 @@ let elab_expr ctx loc env a =
       if not (is_scalar_type env b1.etyp) then
         error "first argument of '?:' is not a scalar type (invalid %a)"
            (print_typ env) b1.etyp;
+      (* Whether [b] is a null pointer constant that gives a conditional
+         expression the type of its other operand, a pointer to [ty]
+         (6.5.15 paragraph 6).  A null pointer constant of type [void *]
+         against a pointer to void is left to the case of two pointers. *)
+      let null_operand ty b =
+        Ceval.is_null_pointer_constant env b
+        && (is_integer_type env b.etyp || not (is_void_type env ty)) in
+      (* Convert the operand [b], a pointer to [ty], to a pointer to [ty]
+         completed with the array sizes of [ty'], if [ty'] has an array
+         size that [ty] lacks. *)
+      let with_array_sizes b ty ty' =
+        let cty = complete_array_sizes env ty ty' in
+        if equal_types env cty ty then b else ecast (TPtr(cty, [])) b in
+      (* The type pointed to, without its qualifiers.  The qualifiers of
+         an array type are those of its element type (6.7.3 paragraph 8)
+         and stay. *)
+      let unqualified ty =
+        if is_array_type env ty then ty
+        else remove_attributes_type env [AConst; AVolatile; ARestrict] ty in
       begin match pointer_decay env b2.etyp, pointer_decay env b3.etyp with
       | (TInt _ | TFloat _ | TEnum _), (TInt _ | TFloat _ | TEnum _) ->
           { edesc = EConditional(b1, b2, b3);
             etyp = binary_conversion env b2.etyp b3.etyp },env
+      (* A pointer and a null pointer constant: the result has the type
+         of the pointer.  The null pointer constant becomes the literal 0,
+         for which the type system of CompCert C gives the conditional
+         expression the type of the pointer as well. *)
+      | TPtr(ty1, _), _ when null_operand ty1 b3 ->
+          { edesc = EConditional(b1, b2, intconst 0L IInt);
+            etyp = TPtr(ty1, []) },env
+      | _, TPtr(ty2, _) when null_operand ty2 b2 ->
+          { edesc = EConditional(b1, intconst 0L IInt, b3);
+            etyp = TPtr(ty2, []) },env
       | (TPtr(ty1, a1) as pty1), (TPtr(ty2, a2)  as pty2) ->
           let tyres =
             if is_void_type env ty1 || is_void_type env ty2 then
@@ -2408,11 +2437,20 @@ let elab_expr ctx loc env a =
                   TPtr(TVoid (add_attributes a1 a2), [])
               | Some ty -> ty
             in
+          (* Pointers to qualified or unqualified versions of compatible
+             types (6.5.15 paragraph 3) can differ in the size of an
+             array type, which one type has and the other lacks (6.7.5.2
+             paragraph 6); the composite type has it (6.2.7 paragraph 3).
+             CompCert C has no array type of unknown size, and its type
+             system takes two such pointers for pointers to different
+             types.  Give both operands the array sizes of the composite
+             type. *)
+          let (b2, b3) =
+            if compatible_types AttrCompat env
+                                (unqualified ty1) (unqualified ty2)
+            then (with_array_sizes b2 ty1 ty2, with_array_sizes b3 ty2 ty1)
+            else (b2, b3) in
           { edesc = EConditional(b1, b2, b3); etyp = tyres },env
-      | TPtr(ty1, a1), TInt _ when is_literal_0 b3 ->
-          { edesc = EConditional(b1, b2, nullconst); etyp = TPtr(ty1, []) },env
-      | TInt _, TPtr(ty2, a2) when is_literal_0 b2 ->
-          { edesc = EConditional(b1, nullconst, b3); etyp = TPtr(ty2, []) },env
       | ty1, ty2 ->
           match combine_types AttrIgnoreAll env ty1 ty2 with
           | None ->
