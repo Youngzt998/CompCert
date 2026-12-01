@@ -1,4 +1,4 @@
-(** Completeness of Renumber: the final theorem, assembled from its pieces. *)
+(** Completeness of Renumber: the final theorem. *)
 
 Require compcert.backend.Renumbercomplete.
 Require compcert.backend.Renumbercomplete_program.

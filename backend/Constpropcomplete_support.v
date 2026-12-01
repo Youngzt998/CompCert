@@ -13,7 +13,8 @@
     satisfies a predicate [P], which is [global_usable p] in the final
     use.
 
-  The file also holds what the proofs of the unit share:
+  The file also holds what the proofs of the completeness of [Constprop]
+  share:
   - the kind of the join of two values, of a loaded value, of the
     result of a builtin function and of the constant written for an
     exact value;
@@ -30,7 +31,7 @@
 
   Three names are defined both in [Asmgencomplete] and in
   [Tailcallcomplete]: [wf_instr], [wf_function] and [wf_program].  The
-  files of this unit write them with the name of their module. *)
+  files of this proof write them with the name of their module. *)
 
 Require Import Coqlib Maps Integers Floats Lattice Kildall.
 Require Import AST Linking Values Builtins.

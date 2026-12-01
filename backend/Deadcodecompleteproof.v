@@ -1,4 +1,4 @@
-(** Completeness of Deadcode: the final theorem, assembled from its pieces. *)
+(** Completeness of Deadcode: the final theorem. *)
 
 Require compcert.backend.Deadcodecomplete.
 Require compcert.backend.Deadcodecomplete_program.

@@ -1,4 +1,4 @@
-(** Completeness of Selection: the final theorem, assembled from its pieces. *)
+(** Completeness of Selection: the final theorem. *)
 
 Require compcert.backend.Selectioncomplete.
 Require compcert.backend.Selectioncomplete_root.

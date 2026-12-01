@@ -22,8 +22,9 @@ Require Import Allocationcomplete_equations Allocationcomplete_slots.
   locations to a set of equations between pseudo-registers and their
   slots; the moves then give back a subset of [e_slots f].  The
   hypotheses on the locations of the arguments are those of the
-  predicate [arg_locs_ok]; that the locations of a signature in the
-  two calling conventions satisfy it is not proved here. *)
+  predicate [arg_locs_ok]; [Allocationcomplete_arglocs] proves that the
+  locations of a signature in the two calling conventions satisfy
+  it. *)
 
 (** * The moves *)
 

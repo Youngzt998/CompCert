@@ -1,4 +1,4 @@
-(** Completeness of CleanupLabels: the final theorem, assembled from its pieces. *)
+(** Completeness of CleanupLabels: the final theorem. *)
 
 Require compcert.backend.CleanupLabelscomplete.
 Require compcert.backend.CleanupLabelscomplete_program.

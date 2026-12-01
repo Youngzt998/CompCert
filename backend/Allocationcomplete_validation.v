@@ -13,7 +13,8 @@ Require Import Allocationcomplete_obligations.
   [Spillalloc.transf_function] computes.  This file states twelve
   propositions, one for each kind of instruction and one for the
   entry block, and proves that [spillalloc_validated] follows from
-  them.  The twelve propositions are not proved here. *)
+  them.  The twelve propositions are proved in the files that import
+  this one. *)
 
 (** * The propositions *)
 

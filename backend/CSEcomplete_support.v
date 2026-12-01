@@ -21,7 +21,7 @@
     for the clause on instructions, and [op_globals_ok (global_usable p)]
     for the clause on identifiers.
 
-  The file also holds what the proofs of the unit share:
+  The file also holds what the proofs of the completeness of [CSE] share:
   - the hypotheses [get_typed] and [get_ops] under which the lemmas on
     one step of the combination are stated;
   - the lifting of a property of one step of the combination to the
@@ -37,7 +37,7 @@
 
   Three names are defined both in [Asmgencomplete] and in
   [Tailcallcomplete]: [wf_instr], [wf_function] and [wf_program].  The
-  files of this unit write them with the name of their module.  The
+  files of this proof write them with the name of their module.  The
   files that state facts on [SelectOp.select_swap] do not import
   [SelectOp], whose function [addressing] would hide the type
   [Op.addressing]. *)

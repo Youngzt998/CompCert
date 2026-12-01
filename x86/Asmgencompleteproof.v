@@ -1,4 +1,4 @@
-(** Completeness of Asmgen: the final theorem, assembled from its pieces. *)
+(** Completeness of Asmgen: the final theorem. *)
 
 Require compcert.x86.Asmgencomplete.
 Require compcert.x86.Asmgencomplete_success.

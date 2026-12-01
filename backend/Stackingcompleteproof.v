@@ -1,4 +1,4 @@
-(** Completeness of Stacking: the final theorem, assembled from its pieces. *)
+(** Completeness of Stacking: the final theorem. *)
 
 Require compcert.backend.Stackingcomplete.
 Require compcert.backend.Stackingcomplete_program.

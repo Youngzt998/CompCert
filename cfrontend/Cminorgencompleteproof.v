@@ -1,4 +1,4 @@
-(** Completeness of Cminorgen: the final theorem, assembled from its pieces. *)
+(** Completeness of Cminorgen: the final theorem. *)
 
 Require compcert.cfrontend.Cminorgencomplete.
 Require compcert.cfrontend.Cminorgencomplete_clauses.

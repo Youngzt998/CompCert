@@ -1,4 +1,4 @@
-(** Completeness of Constprop: the final theorem, assembled from its pieces. *)
+(** Completeness of Constprop: the final theorem. *)
 
 Require compcert.backend.Constpropcomplete.
 Require compcert.backend.Constpropcomplete_program.

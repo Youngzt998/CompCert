@@ -1,4 +1,4 @@
-(** Completeness of Debugvar: the final theorem, assembled from its pieces. *)
+(** Completeness of Debugvar: the final theorem. *)
 
 Require compcert.backend.Debugvarcomplete.
 Require compcert.backend.Debugvarcomplete_program.

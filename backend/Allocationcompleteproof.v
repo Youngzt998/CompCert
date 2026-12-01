@@ -1,4 +1,4 @@
-(** Completeness of Allocation: the final theorem, assembled from its pieces. *)
+(** Completeness of Allocation: the final theorem. *)
 
 Require compcert.backend.Allocationcomplete.
 Require compcert.backend.Allocationcomplete_builtin.

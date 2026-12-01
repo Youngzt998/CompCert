@@ -1,5 +1,5 @@
 (** Completeness of the pass [SimplExpr]: definitions and lemmas that
-  the pieces of the proof share.
+  the files of the proof share.
 
   - The inversion of a successful computation of the monad of
     [SimplExpr] (the tactic [monInv]).
@@ -10,7 +10,8 @@
   - What the typing clause of the predicate of CompCert C gives on the
     body of a function: the typing of the body ([wf_program_wt_function]),
     the typing of every node of the body ([wf_program_typed_nodes]),
-    and the three facts on the two amended rules ([evar_local_type],
+    and the three facts on the two rules that differ from [Ctyping]
+    ([evar_local_type],
     [evar_global_defined], [builtin_result_type]).
   - The agreement of the type annotations of a node with the types of
     its operands ([annot_ok]) and what the pass makes of it: the

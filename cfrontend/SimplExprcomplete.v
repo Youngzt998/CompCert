@@ -463,11 +463,12 @@ End INLINE_EXTERNAL_CALLS.
 
 (** The typing judgment of CompCert C programs is defined in [Ctyping].
   The judgment of this section has the rules of [Ctyping] for
-  expressions, statements, functions and programs, with the rules of
-  two expressions amended: the builtin function and the variable.  On
-  these two expressions the rules of [Ctyping] refuse programs of legal
-  C that the compiler translates.  The comment of each amended rule
-  names these programs and the passes that need the rule.  Every
+  expressions, statements, functions and programs, except for two
+  expressions, the builtin function and the variable, whose rules
+  differ.  On these two expressions the rules of [Ctyping] refuse
+  programs of legal C that the compiler translates.  The comment of
+  each of the two rules names these programs and the passes that need
+  the rule.  Every
   program that [Ctyping.wt_program] accepts satisfies [wt_program]
   below.  The premises on values, conversions, conditions, operators
   and arguments are those of [Ctyping]. *)
@@ -569,7 +570,8 @@ Inductive wt_rvalue : expr -> Prop :=
       classify_fun (typeof r1) = fun_case_f tyargs tyres cconv ->
       Ctyping.wt_arguments rargs tyargs ->
       wt_rvalue (Ecall r1 rargs tyres)
-(** Amended: the third premise is [builtin_result_ok], defined above. *)
+(** Differs from [Ctyping]: the third premise is [builtin_result_ok],
+  defined above. *)
   | wt_Ebuiltin: forall ef tyargs rargs ty,
       wt_exprlist rargs ->
       Ctyping.wt_arguments rargs tyargs ->
@@ -583,7 +585,8 @@ Inductive wt_rvalue : expr -> Prop :=
 with wt_lvalue : expr -> Prop :=
   | wt_Eloc: forall b ofs bf ty,
       wt_lvalue (Eloc b ofs bf ty)
-(** Amended: the rules of a variable.  [Ctyping] asks that the type
+(** Differs from [Ctyping]: the rules of a variable.  [Ctyping] asks
+  that the type
   annotation of [Evar x ty] be the type that the typing environment
   binds to [x].  For a global identifier this type is the type of the
   definition, and the conversion to CompCert C gives a use of the
