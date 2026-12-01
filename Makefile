@@ -265,11 +265,14 @@ COMPLETENESS=Completeness.v \
   Tailcallcomplete.v Inliningcomplete.v Renumbercomplete.v Constpropcomplete.v \
   CSEcomplete.v Deadcodecomplete.v Unusedglobcomplete.v \
   RTLgencomplete.v Selectioncomplete.v \
-  Cminorgencomplete.v Cshmgencomplete.v SimplLocalscomplete.v SimplExprcomplete.v
-# Proofs of completeness: the files <Name>complete_<part>.v and <Name>completeproof.v
+  Cminorgencomplete.v Cshmgencomplete.v SimplLocalscomplete.v SimplExprcomplete.v \
+  Cwfcheck.v
+# Proofs of completeness: the files <Name>complete_<part>.v and <Name>completeproof.v.
+# Proofs of soundness of a checker: the files <Name>sound_<part>.v and <Name>soundproof.v
 COMPLETENESS+=$(sort $(notdir $(wildcard \
   common/Completeness_*.v common/Completenessproof.v \
-  $(foreach d,cfrontend backend x86 driver,$(d)/*complete_*.v $(d)/*completeproof.v))))
+  $(foreach d,cfrontend backend x86 driver,$(d)/*complete_*.v $(d)/*completeproof.v \
+                                           $(d)/*sound_*.v $(d)/*soundproof.v))))
 else
 COMPLETENESS=
 endif
