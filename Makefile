@@ -264,6 +264,7 @@ COMPLETENESS=Completeness.v \
   Linearizecomplete.v Tunnelingcomplete.v Allocationcomplete.v \
   Tailcallcomplete.v Inliningcomplete.v Renumbercomplete.v Constpropcomplete.v \
   CSEcomplete.v Deadcodecomplete.v Unusedglobcomplete.v \
+  RTLlimits.v RTLlimitscomplete.v \
   RTLgencomplete.v Selectioncomplete.v \
   Cminorgencomplete.v Cshmgencomplete.v SimplLocalscomplete.v SimplExprcomplete.v \
   Cwfcheck.v Compilercomplete.v
