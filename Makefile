@@ -268,6 +268,7 @@ COMPLETENESS=Completeness.v \
   RTLlimits.v RTLlimitscomplete.v \
   RTLgencomplete.v Selectioncomplete.v \
   Cminorgencomplete.v Cshmgencomplete.v SimplLocalscomplete.v SimplExprcomplete.v \
+  Csizecomplete.v \
   Cwfcheck.v LTLwfcheck.v Compilercomplete.v
 # Proofs of completeness: the files <Name>complete_<part>.v and <Name>completeproof.v.
 # Proofs of soundness of a checker: the files <Name>sound_<part>.v and <Name>soundproof.v
