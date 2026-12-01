@@ -459,6 +459,260 @@ Definition inline_external_calls : Prop :=
 
 End INLINE_EXTERNAL_CALLS.
 
+(** * Typing *)
+
+(** The typing judgment of CompCert C programs is defined in [Ctyping].
+  The judgment of this section has the rules of [Ctyping] for
+  expressions, statements, functions and programs, with the rules of
+  two expressions amended: the builtin function and the variable.  On
+  these two expressions the rules of [Ctyping] refuse programs of legal
+  C that the compiler translates.  The comment of each amended rule
+  names these programs and the passes that need the rule.  Every
+  program that [Ctyping.wt_program] accepts satisfies [wt_program]
+  below.  The premises on values, conversions, conditions, operators
+  and arguments are those of [Ctyping]. *)
+
+(** The result of a builtin function.  [Ctyping] accepts
+  [Ebuiltin ef tyargs rargs ty] in two cases: [ef] returns no value and
+  [ty] is [void]; [ef] is the selection [__builtin_sel] at the type
+  [ty].  The conversion to CompCert C also builds a builtin function
+  with a result for [__builtin_annot_intval] and for an inline assembly
+  statement with an output, and the compiler translates both.
+  [builtin_result_ok ef tyargs ty] therefore holds in two cases.  In the
+  first case, the result of the signature of [ef] is
+  [rettype_of_type ty], and this result has the machine type of a value
+  of type [ty], as the clause [call_ok] asks of the result of a call.
+  The case of [Ctyping] in which [ty] is [void] is an instance.  The
+  second case is the selection.
+
+  Needed by [SimplExpr] and [Selection].  When the value of the builtin
+  function is used, [SimplExpr] puts it in a temporary of type [ty].
+  The type inference of [Selection] gives this temporary the machine
+  type [proj_sig_res (ef_sig ef)] where the builtin function sets it and
+  [typ_of_type ty] where it is used.  In both cases of
+  [builtin_result_ok] the two machine types are equal, which is the
+  premise of [Cshmgencomplete.wt_Sbuiltin] on the destination. *)
+
+Definition builtin_result_ok (ef: external_function) (tyargs: list type)
+                             (ty: type) : Prop :=
+     (sig_res (ef_sig ef) = rettype_of_type ty
+      /\ proj_xtype (rettype_of_type ty) = typ_of_type ty)
+  \/ (tyargs = type_bool :: ty :: ty :: nil
+      /\ ef = EF_builtin "__builtin_sel"%string
+                (let x := inj_type (typ_of_type ty) in
+                 mksignature (Xint :: x :: x :: nil) x cc_default)).
+
+Section WT_EXPR_STMT.
+
+Variable ce: composite_env.
+Variable ge: Ctyping.typenv.         (**r the types of the global identifiers *)
+Variable lv: list (ident * type).    (**r the parameters and the local variables *)
+
+Inductive wt_rvalue : expr -> Prop :=
+  | wt_Eval: forall v ty,
+      Ctyping.wt_val v ty ->
+      wt_rvalue (Eval v ty)
+  | wt_Evalof: forall l,
+      wt_lvalue l ->
+      wt_rvalue (Evalof l (typeof l))
+  | wt_Eaddrof: forall l,
+      wt_lvalue l ->
+      wt_rvalue (Eaddrof l (Tpointer (typeof l) noattr))
+  | wt_Eunop: forall op r ty,
+      wt_rvalue r ->
+      Ctyping.type_unop op (typeof r) = OK ty ->
+      wt_rvalue (Eunop op r ty)
+  | wt_Ebinop: forall op r1 r2 ty,
+      wt_rvalue r1 -> wt_rvalue r2 ->
+      Ctyping.type_binop op (typeof r1) (typeof r2) = OK ty ->
+      wt_rvalue (Ebinop op r1 r2 ty)
+  | wt_Ecast: forall r ty,
+      wt_rvalue r -> Ctyping.wt_cast (typeof r) ty ->
+      wt_rvalue (Ecast r ty)
+  | wt_Eseqand: forall r1 r2,
+      wt_rvalue r1 -> wt_rvalue r2 ->
+      Ctyping.wt_bool (typeof r1) -> Ctyping.wt_bool (typeof r2) ->
+      wt_rvalue (Eseqand r1 r2 (Tint I32 Signed noattr))
+  | wt_Eseqor: forall r1 r2,
+      wt_rvalue r1 -> wt_rvalue r2 ->
+      Ctyping.wt_bool (typeof r1) -> Ctyping.wt_bool (typeof r2) ->
+      wt_rvalue (Eseqor r1 r2 (Tint I32 Signed noattr))
+  | wt_Econdition: forall r1 r2 r3 ty,
+      wt_rvalue r1 -> wt_rvalue r2 -> wt_rvalue r3 ->
+      Ctyping.wt_bool (typeof r1) ->
+      Ctyping.wt_cast (typeof r2) ty -> Ctyping.wt_cast (typeof r3) ty ->
+      wt_rvalue (Econdition r1 r2 r3 ty)
+  | wt_Esizeof: forall ty,
+      wt_rvalue (Esizeof ty Ctyping.size_t)
+  | wt_Ealignof: forall ty,
+      wt_rvalue (Ealignof ty Ctyping.size_t)
+  | wt_Eassign: forall l r,
+      wt_lvalue l -> wt_rvalue r ->
+      Ctyping.wt_cast (typeof r) (typeof l) ->
+      wt_rvalue (Eassign l r (typeof l))
+  | wt_Eassignop: forall op l r ty,
+      wt_lvalue l -> wt_rvalue r ->
+      Ctyping.type_binop op (typeof l) (typeof r) = OK ty ->
+      Ctyping.wt_cast ty (typeof l) ->
+      wt_rvalue (Eassignop op l r ty (typeof l))
+  | wt_Epostincr: forall id l ty,
+      wt_lvalue l ->
+      Ctyping.type_binop (match id with Incr => Oadd | Decr => Osub end)
+                         (typeof l) (Tint I32 Signed noattr) = OK ty ->
+      Ctyping.wt_cast (incrdecr_type (typeof l)) (typeof l) ->
+      wt_rvalue (Epostincr id l (typeof l))
+  | wt_Ecomma: forall r1 r2,
+      wt_rvalue r1 -> wt_rvalue r2 ->
+      wt_rvalue (Ecomma r1 r2 (typeof r2))
+  | wt_Ecall: forall r1 rargs tyargs tyres cconv,
+      wt_rvalue r1 -> wt_exprlist rargs ->
+      classify_fun (typeof r1) = fun_case_f tyargs tyres cconv ->
+      Ctyping.wt_arguments rargs tyargs ->
+      wt_rvalue (Ecall r1 rargs tyres)
+(** Amended: the third premise is [builtin_result_ok], defined above. *)
+  | wt_Ebuiltin: forall ef tyargs rargs ty,
+      wt_exprlist rargs ->
+      Ctyping.wt_arguments rargs tyargs ->
+      builtin_result_ok ef tyargs ty ->
+      wt_rvalue (Ebuiltin ef tyargs rargs ty)
+  | wt_Eparen: forall r tycast ty,
+      wt_rvalue r ->
+      Ctyping.wt_cast (typeof r) tycast -> Ctyping.subtype tycast ty ->
+      wt_rvalue (Eparen r tycast ty)
+
+with wt_lvalue : expr -> Prop :=
+  | wt_Eloc: forall b ofs bf ty,
+      wt_lvalue (Eloc b ofs bf ty)
+(** Amended: the rules of a variable.  [Ctyping] asks that the type
+  annotation of [Evar x ty] be the type that the typing environment
+  binds to [x].  For a global identifier this type is the type of the
+  definition, and the conversion to CompCert C gives a use of the
+  identifier the type of the declaration that is visible at the use.
+  In legal programs the two types differ: a function is declared
+  without a prototype, called, and then defined with a prototype; an
+  array is declared without a size, used, and then defined with a
+  size.  The judgment has two rules.  A parameter or a local variable
+  is used at the type of its declaration.  Any other identifier is
+  bound in [ge], and its type there is free.
+
+  Needed by [Selection], for the type of a parameter or of a local
+  variable that [SimplLocals] turns into a temporary
+  ([SimplLocalscomplete.evar_types_agree]), and by [Unusedglob], for the
+  definition of the global identifiers that a function refers to
+  ([Cshmgencomplete.globals_ok]).  The passes translate a use of a
+  global identifier from its type annotation.  Three passes read the
+  definition of the function that a call names.  [Selection] turns the
+  call of an external function that the compiler inlines into a
+  builtin: the clause [inline_external_calls] asks the agreement of
+  the type of the use with the type of the definition.  [CSE] treats
+  the call of a known function of the run-time library as an
+  operation: the clause [runtime_unreferenced] excludes every reference
+  to such a function.  [Inlining] expands the call of an internal
+  function: a call through a converted function pointer names a
+  function at another type under any rule of the variable, so no rule
+  of the variable gives [Inlining] the agreement of the two types. *)
+  | wt_Evar_local: forall x ty,
+      In (x, ty) lv ->
+      wt_lvalue (Evar x ty)
+  | wt_Evar_global: forall x ty ty',
+      ~ In x (map fst lv) ->
+      ge!x = Some ty' ->
+      wt_lvalue (Evar x ty)
+  | wt_Ederef: forall r ty,
+      wt_rvalue r ->
+      Ctyping.type_deref (typeof r) = OK ty ->
+      wt_lvalue (Ederef r ty)
+  | wt_Efield: forall r f id a co ty,
+      wt_rvalue r ->
+      typeof r = Tstruct id a \/ typeof r = Tunion id a ->
+      ce!id = Some co ->
+      Ctyping.type_of_member a f co.(co_members) = OK ty ->
+      wt_lvalue (Efield r f ty)
+
+with wt_exprlist : exprlist -> Prop :=
+  | wt_Enil:
+      wt_exprlist Enil
+  | wt_Econs: forall r1 rl,
+      wt_rvalue r1 -> wt_exprlist rl -> wt_exprlist (Econs r1 rl).
+
+Variable rt: type.                   (**r the return type of the function *)
+
+Inductive wt_stmt: statement -> Prop :=
+  | wt_Sskip:
+      wt_stmt Sskip
+  | wt_Sdo: forall r,
+      wt_rvalue r -> wt_stmt (Sdo r)
+  | wt_Ssequence: forall s1 s2,
+      wt_stmt s1 -> wt_stmt s2 -> wt_stmt (Ssequence s1 s2)
+  | wt_Sifthenelse: forall r s1 s2,
+      wt_rvalue r -> wt_stmt s1 -> wt_stmt s2 -> Ctyping.wt_bool (typeof r) ->
+      wt_stmt (Sifthenelse r s1 s2)
+  | wt_Swhile: forall r s,
+      wt_rvalue r -> wt_stmt s -> Ctyping.wt_bool (typeof r) ->
+      wt_stmt (Swhile r s)
+  | wt_Sdowhile: forall r s,
+      wt_rvalue r -> wt_stmt s -> Ctyping.wt_bool (typeof r) ->
+      wt_stmt (Sdowhile r s)
+  | wt_Sfor: forall s1 r s2 s3,
+      wt_rvalue r -> wt_stmt s1 -> wt_stmt s2 -> wt_stmt s3 ->
+      Ctyping.wt_bool (typeof r) ->
+      wt_stmt (Sfor s1 r s2 s3)
+  | wt_Sbreak:
+      wt_stmt Sbreak
+  | wt_Scontinue:
+      wt_stmt Scontinue
+  | wt_Sreturn_none:
+      wt_stmt (Sreturn None)
+  | wt_Sreturn_some: forall r,
+      wt_rvalue r ->
+      Ctyping.wt_cast (typeof r) rt ->
+      wt_stmt (Sreturn (Some r))
+  | wt_Sswitch: forall r ls sg sz a,
+      wt_rvalue r ->
+      typeof r = Tint sz sg a \/ typeof r = Tlong sg a ->
+      wt_lblstmts ls ->
+      wt_stmt (Sswitch r ls)
+  | wt_Slabel: forall lbl s,
+      wt_stmt s -> wt_stmt (Slabel lbl s)
+  | wt_Sgoto: forall lbl,
+      wt_stmt (Sgoto lbl)
+
+with wt_lblstmts : labeled_statements -> Prop :=
+  | wt_LSnil:
+      wt_lblstmts LSnil
+  | wt_LScons: forall case s ls,
+      wt_stmt s -> wt_lblstmts ls ->
+      wt_lblstmts (LScons case s ls).
+
+End WT_EXPR_STMT.
+
+(** The body of a function is typed with the parameters and the local
+  variables of the function. *)
+
+Inductive wt_function (ce: composite_env) (ge: Ctyping.typenv) : function -> Prop :=
+  | wt_function_intro: forall f,
+      wt_stmt ce ge (f.(fn_params) ++ f.(fn_vars)) f.(fn_return) f.(fn_body) ->
+      wt_function ce ge f.
+
+Inductive wt_fundef (ce: composite_env) (ge: Ctyping.typenv) : fundef -> Prop :=
+  | wt_fundef_internal: forall f,
+      wt_function ce ge f ->
+      wt_fundef ce ge (Internal f)
+  | wt_fundef_external: forall ef targs tres cc,
+      (ef_sig ef).(sig_res) = rettype_of_type tres ->
+      wt_fundef ce ge (External ef targs tres cc).
+
+(** The functions of a program are typed with the types of its global
+  definitions, which [Ctyping.bind_globdef] collects. *)
+
+Inductive wt_program : program -> Prop :=
+  | wt_program_intro: forall p,
+      let ge := Ctyping.bind_globdef (PTree.empty _) p.(prog_defs) in
+      (forall id fd,
+         In (id, Gfun fd) p.(prog_defs) ->
+         wt_fundef p.(prog_comp_env) ge fd) ->
+      wt_program p.
+
 (** * Well-formed programs *)
 
 (** [wf_function p f] collects the clauses on a function [f] of the
@@ -546,7 +800,7 @@ Record wf_function (p: program) (f: function) : Prop :=
   passes that need it. *)
 
 Definition wf_program (p: program) : Prop :=
-     Ctyping.wt_program p   (**r [SimplExpr], [Cshmgen], [Selection], [Unusedglob] *)
+     wt_program p           (**r [SimplExpr], [Cshmgen], [Selection], [Unusedglob] *)
   /\ (forall id f, In (id, Gfun (Internal f)) p.(prog_defs) -> wf_function p f)
   /\ externals_well_declared p   (**r [Cshmgen] *)
   /\ helpers_declared p          (**r [Selection] *)

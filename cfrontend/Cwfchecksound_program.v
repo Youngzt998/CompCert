@@ -28,29 +28,40 @@ Local Hint Resolve check_cast_sound check_bool_sound: ty.
 (** * Typing *)
 
 (** The part that is proved in another file: the checks of the typing
-  judgments of expressions are sound. *)
+  judgments of expressions are sound.  The checks take the parameters
+  and the local variables [lv] of the function as the map
+  [PTree_Properties.of_list lv]. *)
 
 Definition check_wt_expr_sound_statement : Prop :=
-  forall (ce: composite_env) (e: typenv),
-     (forall a, check_wt_rvalue ce e a = OK tt -> wt_rvalue ce e a)
-  /\ (forall a, check_wt_lvalue ce e a = OK tt -> wt_lvalue ce e a)
-  /\ (forall rl, check_wt_exprlist ce e rl = OK tt -> wt_exprlist ce e rl).
+  forall (ce: composite_env) (ge: typenv) (lv: list (ident * type)),
+     (forall a,
+        check_wt_rvalue ce ge (PTree_Properties.of_list lv) a = OK tt ->
+        wt_rvalue ce ge lv a)
+  /\ (forall a,
+        check_wt_lvalue ce ge (PTree_Properties.of_list lv) a = OK tt ->
+        wt_lvalue ce ge lv a)
+  /\ (forall rl,
+        check_wt_exprlist ce ge (PTree_Properties.of_list lv) rl = OK tt ->
+        wt_exprlist ce ge lv rl).
 
 (** The typing of statements, given that of r-values. *)
 
 Section WT_STMT.
 
 Variable ce: composite_env.
-Variable e: typenv.
+Variable ge: typenv.
+Variable lv: list (ident * type).
 Variable rt: type.
 
+Let ls := PTree_Properties.of_list lv.
+
 Hypothesis check_wt_rvalue_sound:
-  forall a, check_wt_rvalue ce e a = OK tt -> wt_rvalue ce e a.
+  forall a, check_wt_rvalue ce ge ls a = OK tt -> wt_rvalue ce ge lv a.
 
 Lemma check_wt_stmt_sound:
-  forall s, check_wt_stmt ce e rt s = OK tt -> wt_stmt ce e rt s
+  forall s, check_wt_stmt ce ge ls rt s = OK tt -> wt_stmt ce ge lv rt s
 with check_wt_lblstmts_sound:
-  forall ls, check_wt_lblstmts ce e rt ls = OK tt -> wt_lblstmts ce e rt ls.
+  forall sl, check_wt_lblstmts ce ge ls rt sl = OK tt -> wt_lblstmts ce ge lv rt sl.
 Proof.
 - destruct s; simpl; intros CHK.
   + constructor.
@@ -68,7 +79,7 @@ Proof.
     * eapply wt_Sswitch with (sz := I32); eauto.
   + constructor; auto.
   + constructor.
-- destruct ls; simpl; intros CHK.
+- destruct sl; simpl; intros CHK.
   + constructor.
   + CheckInv. constructor; auto.
 Qed.
@@ -79,18 +90,19 @@ End WT_STMT.
 
 Lemma check_wt_function_sound:
   check_wt_expr_sound_statement ->
-  forall ce e f, check_wt_function ce e f = OK tt -> wt_function ce e f.
+  forall ce ge f, check_wt_function ce ge f = OK tt -> wt_function ce ge f.
 Proof.
-  intros EXPR ce e f CHK. constructor. unfold check_wt_function in CHK.
+  intros EXPR ce ge f CHK. constructor.
+  unfold check_wt_function, local_set in CHK.
   eapply check_wt_stmt_sound; [ | eassumption ].
-  intros a. apply (EXPR ce (bind_vars (bind_vars e (fn_params f)) (fn_vars f))).
+  intros a. apply (EXPR ce ge (fn_params f ++ fn_vars f)).
 Qed.
 
 Lemma check_wt_fundef_sound:
   check_wt_expr_sound_statement ->
-  forall ce e id fd, check_wt_fundef ce e id fd = OK tt -> wt_fundef ce e fd.
+  forall ce ge id fd, check_wt_fundef ce ge id fd = OK tt -> wt_fundef ce ge fd.
 Proof.
-  intros EXPR ce e id fd CHK. destruct fd; simpl in CHK; CheckInv.
+  intros EXPR ce ge id fd CHK. destruct fd; simpl in CHK; CheckInv.
 - constructor. apply check_wt_function_sound; auto.
 - constructor. auto.
 Qed.
