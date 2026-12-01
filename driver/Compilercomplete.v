@@ -102,6 +102,14 @@ Definition transf_rtl_program_to_asm_complete : Prop :=
 Definition transf_c_program_complete : Prop :=
   accepts SimplExprcomplete.wf_program Compiler.transf_c_program.
 
+(** The two statements above carry no limit on the size of a function.
+  They are not proved.  The predicates from CompCert C to RTL do not
+  bound the size of a function, and the passes after register
+  allocation fail on a function that is too large.  The statement
+  that is proved is [transf_c_program_limits_complete], in the last
+  section of this file: it adds the limits of the back end to the
+  predicate of CompCert C. *)
+
 (** * The driver and the three parts *)
 
 (** The two statements of this section relate the functions of the
@@ -235,6 +243,8 @@ Definition transf_rtl_program_optim_compose_statement : Prop :=
 Definition transf_rtl_program_to_asm_compose_statement : Prop :=
      complete Tailcallcomplete.wf_program Allocation.transf_program
               Tunnelingcomplete.wf_program
+       (**r not proved: [Allocationcomplete.transf_program_complete]
+            adds the limits of the back end to the predicate of the input *)
   -> preserves Tunnelingcomplete.wf_program Tunneling.tunnel_program
                Tunnelingcomplete.wf_program
        (**r [Tunnelingcomplete.transf_program_complete] *)
@@ -295,6 +305,8 @@ Definition transf_c_program_compose_statement : Prop :=
        (**r [Unusedglobcomplete.transf_program_complete] *)
   -> complete Tailcallcomplete.wf_program Allocation.transf_program
               Tunnelingcomplete.wf_program
+       (**r not proved: [Allocationcomplete.transf_program_complete]
+            adds the limits of the back end to the predicate of the input *)
   -> preserves Tunnelingcomplete.wf_program Tunneling.tunnel_program
                Tunnelingcomplete.wf_program
        (**r [Tunnelingcomplete.transf_program_complete] *)

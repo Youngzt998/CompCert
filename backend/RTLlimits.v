@@ -29,8 +29,8 @@ Require Export RTLsize.
   ([function_size]), the number of its debug variables
   ([debug_var_count]), the clause on the size for a budget [B]
   ([wf_size B]), the function that decides it ([wf_size_dec]) and the
-  budget of the back end ([size_budget]).  These definitions are
-  apart because [Inlining] tests the clause.
+  budget of the back end ([size_budget]).  These definitions are in
+  a file of their own because [Inlining] tests the clause.
 
   The clause on the size is needed by [Stacking], [Asmgen] and
   [Debugvar]: their tests are the bounds [frame_bounded],

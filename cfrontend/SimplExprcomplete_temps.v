@@ -18,7 +18,7 @@
     succeeds from one generator ([transl_function_succeeds]);
   - in both branches of [transl_function], the result is built from a
     translation of the body that starts from a generator without trail
-    ([transl_function_inv]), and its temporaries are apart from its
+    ([transl_function_inv]), and its temporaries are disjoint from its
     parameters and from its local variables
     ([transl_function_temps_disjoint]). *)
 
@@ -727,7 +727,7 @@ Proof.
   eapply gen_steps_trail_wf. eapply transl_stmt_steps; eauto. apply trail_wf_nil; auto.
 Qed.
 
-(** * The temporaries are apart from the parameters and local variables *)
+(** * The temporaries are disjoint from the parameters and local variables *)
 
 (** First branch: the test passed. *)
 
