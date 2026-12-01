@@ -12,8 +12,7 @@
   - the image of a function by [tunnel_function]: its code, its entry
     point, and the successors of its blocks;
   - the representative of a node in the union-find structure of the
-    pass: it is reachable when the node is, and it is a label when
-    the node is;
+    pass: it is a label when the node is;
   - the relation between the image in Linear of a function and the
     image in Linear of its image by the pass. *)
 
@@ -168,16 +167,8 @@ Proof.
   reflexivity.
 Qed.
 
-(** The image has a block at the nodes where the function has one:
-  the image of that block. *)
-
-Lemma tunnel_function_code_at:
-  forall f pc b,
-  (fn_code f)!pc = Some b ->
-  (fn_code (tunnel_function f))!pc = Some (tunnel_block (record_gotos f) b).
-Proof.
-  intros f pc b CODE. rewrite tunnel_function_code, PTree.gmap1, CODE. reflexivity.
-Qed.
+(** A block of the image is the image of the block that the function
+  has at the same node. *)
 
 Lemma tunnel_function_code_inv:
   forall f pc tb,
@@ -279,15 +270,6 @@ Proof.
         * rewrite REPR1. apply IH. lia.
           apply CLOSED with pc (Lcond cond args s1 s2 :: b); simpl; auto. }
   intros pc PPC. apply REC with (count_gotos f pc + 1)%nat; auto. lia.
-Qed.
-
-(** The representative of a reachable node is reachable. *)
-
-Lemma repr_reachable:
-  forall f pc, reachable f pc -> reachable f (U.repr (record_gotos f) pc).
-Proof.
-  intros f. apply repr_successors_closed.
-  intros pc b s REACH CODE SUCC. apply reachable_succ with pc b; auto.
 Qed.
 
 (** The representative of a label is a label. *)

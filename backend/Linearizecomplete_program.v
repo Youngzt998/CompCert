@@ -22,8 +22,6 @@
   - the labels of the code are among the labels of [f], and the bound
     on the analysis of [Debugvar] holds of smaller numbers.
 
-  The clauses [reachable_nodes_have_blocks] and
-  [reachable_blocks_terminated] of the predicate of LTL are not used.
   [Completeness_transform] gives the success of the pass on a program
   from its success on every internal function, and gives the LTL
   function that an internal function of the result comes from. *)
@@ -140,7 +138,7 @@ Lemma linearize_function_wf:
     (Linear.mkfunction (LTL.fn_sig f) (LTL.fn_stacksize f)
        (add_branch (LTL.fn_entrypoint f) (linearize_body f enum))).
 Proof.
-  intros f enum (HB & HT & WT & FB & IW & SZ & DB) NOREPET.
+  intros f enum (WT & FB & IW & SZ & DB) NOREPET.
   set (tf := Linear.mkfunction (LTL.fn_sig f) (LTL.fn_stacksize f)
                (add_branch (LTL.fn_entrypoint f) (linearize_body f enum))).
   assert (SHAPE: Forall (output_instr f) (Linear.fn_code tf))
