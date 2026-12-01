@@ -13,7 +13,7 @@ Require Import Allocationcomplete_obligations.
   satisfies [Tunnelingcomplete.wf_function].  This file states five
   propositions, one for each clause of this predicate, and proves
   that [spillalloc_well_formed] follows from them.  The five
-  propositions are not proved here. *)
+  propositions are proved in the files that import this one. *)
 
 (** * The propositions *)
 

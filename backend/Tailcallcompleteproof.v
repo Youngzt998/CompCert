@@ -1,4 +1,4 @@
-(** Completeness of Tailcall: the final theorem, assembled from its pieces. *)
+(** Completeness of Tailcall: the final theorem. *)
 
 Require compcert.backend.Tailcallcomplete.
 Require compcert.backend.Tailcallcomplete_program.

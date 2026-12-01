@@ -1,4 +1,4 @@
-(** Completeness of Tunneling: the final theorem, assembled from its pieces. *)
+(** Completeness of Tunneling: the final theorem. *)
 
 Require compcert.backend.Tunnelingcomplete.
 Require compcert.backend.Tunnelingcomplete_program.

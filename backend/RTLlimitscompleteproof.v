@@ -1,4 +1,5 @@
-(** The passes over RTL other than Inlining keep the limits of the back end: the final theorem, assembled from its pieces. *)
+(** The passes over RTL other than Inlining keep the limits of the
+  back end: the final theorem. *)
 
 Require compcert.backend.RTLlimitscomplete.
 Require compcert.backend.RTLlimitscomplete_passes.

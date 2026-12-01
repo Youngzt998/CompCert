@@ -1,4 +1,4 @@
-(** Completeness of SimplExpr: the final theorem, assembled from its pieces. *)
+(** Completeness of SimplExpr: the final theorem. *)
 
 Require compcert.cfrontend.SimplExprcomplete.
 Require compcert.cfrontend.SimplExprcomplete_control.

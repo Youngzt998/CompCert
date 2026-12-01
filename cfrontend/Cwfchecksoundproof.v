@@ -1,4 +1,5 @@
-(** Soundness of the checker of the predicate of CompCert C: the final theorem, assembled from its pieces. *)
+(** Soundness of the checker of the predicate of CompCert C: the final
+  theorem. *)
 
 Require compcert.cfrontend.Cwfcheck.
 Require compcert.cfrontend.Cwfchecksound_program.

@@ -1,4 +1,4 @@
-(** Completeness of CSE: the final theorem, assembled from its pieces. *)
+(** Completeness of CSE: the final theorem. *)
 
 Require compcert.backend.CSEcomplete.
 Require compcert.backend.CSEcomplete_program.

@@ -1,4 +1,5 @@
-(** Composition of the completeness theorems along the compiler: the final theorem, assembled from its pieces. *)
+(** Composition of the completeness theorems along the compiler: the
+  final theorem. *)
 
 Require compcert.driver.Compilercomplete.
 Require compcert.driver.Compilercomplete_compose.

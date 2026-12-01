@@ -1,4 +1,4 @@
-(** Completeness of Cshmgen: the final theorem, assembled from its pieces. *)
+(** Completeness of Cshmgen: the final theorem. *)
 
 Require compcert.cfrontend.Cshmgencomplete.
 Require compcert.cfrontend.Cshmgencomplete_wf.

@@ -1,4 +1,4 @@
-(** Completeness of Inlining: the final theorem, assembled from its pieces. *)
+(** Completeness of Inlining: the final theorem. *)
 
 Require compcert.backend.Inliningcomplete.
 Require compcert.backend.Inliningcomplete_program.

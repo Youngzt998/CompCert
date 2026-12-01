@@ -1,4 +1,4 @@
-(** Completeness of Unusedglob: the final theorem, assembled from its pieces. *)
+(** Completeness of Unusedglob: the final theorem. *)
 
 Require compcert.backend.Unusedglobcomplete.
 Require compcert.backend.Unusedglobcomplete_program.

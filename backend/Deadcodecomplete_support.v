@@ -17,7 +17,8 @@
     ([need_respects_type]); the pass writes [Ointconst Int.zero] into
     such a register alone.
 
-  The file also holds what the proofs of the unit share:
+  The file also holds what the proofs of the completeness of [Deadcode]
+  share:
   - the success of the pass, the relation between a program and its
     image, and the fields and the code of the image of a function;
   - the type of the operations that the pass replaces by a move;
@@ -25,7 +26,7 @@
     nodes of its function.
 
   [NeedDomain] and [ValueDomain] both define a constructor [I].  The
-  files of this unit import [NeedDomain] after [ValueDomain], as
+  files of this proof import [NeedDomain] after [ValueDomain], as
   [Deadcode] does, so that [I] is the constructor of
   [NeedDomain.nval]. *)
 

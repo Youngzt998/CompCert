@@ -1,4 +1,4 @@
-(** Composition theorems of Completeness: the final theorem, assembled from its pieces. *)
+(** Composition theorems of Completeness: the final theorem. *)
 
 Require compcert.common.Completeness_compose.
 Require compcert.common.Completeness_statements.

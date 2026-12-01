@@ -19,8 +19,8 @@ Require Allocationcomplete.
   that [Spillalloc.transf_function] computes if
   [Allocation.check_function_invariant] accepts it.  The statement of
   the pass therefore follows from two propositions on
-  [Spillalloc.transf_function], which are stated here and not proved
-  here. *)
+  [Spillalloc.transf_function], which are stated here and proved in
+  the files that import this one. *)
 
 (** * The two obligations *)
 

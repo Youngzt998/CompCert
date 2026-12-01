@@ -1,4 +1,4 @@
-(** Completeness of SimplLocals: the final theorem, assembled from its pieces. *)
+(** Completeness of SimplLocals: the final theorem. *)
 
 Require compcert.cfrontend.SimplLocalscomplete.
 Require compcert.cfrontend.SimplLocalscomplete_program.

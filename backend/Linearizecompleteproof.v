@@ -1,4 +1,4 @@
-(** Completeness of Linearize: the final theorem, assembled from its pieces. *)
+(** Completeness of Linearize: the final theorem. *)
 
 Require compcert.backend.Linearizecomplete.
 Require compcert.backend.Linearizecomplete_program.

@@ -1,4 +1,4 @@
-(** Completeness of RTLgen: the final theorem, assembled from its pieces. *)
+(** Completeness of RTLgen: the final theorem. *)
 
 Require compcert.backend.RTLgencomplete.
 Require compcert.backend.RTLgencomplete_root.
