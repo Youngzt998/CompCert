@@ -65,7 +65,8 @@ Open Scope error_monad_scope.
   based on validation a posteriori: a piece of untrusted Caml code
   implements the node enumeration heuristics, and the resulting
   enumeration is checked for correctness by Coq functions that are
-  proved to be sound.
+  proved to be sound.  When the check fails, an enumeration computed
+  in Coq and proved correct is used instead.
 *)
 
 (** * Determination of the order of basic blocks *)
@@ -122,13 +123,37 @@ Definition check_reachable
      (f: LTL.function) (reach: PMap.t bool) (s: Nodeset.t) : bool :=
   PTree.fold (check_reachable_aux reach s) f.(LTL.fn_code) true.
 
+(** The enumeration used when the answer of [enumerate_aux] fails the
+  validation: the nodes that have a block and that [reach] marks, in
+  decreasing order of their number.  [marked_nodes] collects these
+  nodes in a set; the fold over the set visits them in increasing
+  order and conses each one.  This enumeration contains every node
+  that has a block and that [reach] marks, and it has no repetition
+  (lemmas [enumerate_fallback_complete] and [enumerate_fallback_norepet]
+  in [Linearizeproof]). *)
+
+Definition marked_nodes (f: LTL.function) (reach: PMap.t bool) : Nodeset.t :=
+  PTree.fold (fun (s: Nodeset.t) (pc: node) (b: LTL.bblock) =>
+                if reach!!pc then Nodeset.add pc s else s)
+             f.(LTL.fn_code) Nodeset.empty.
+
+Definition enumerate_fallback (f: LTL.function) (reach: PMap.t bool) : list node :=
+  Nodeset.fold (fun (pc: node) (l: list node) => pc :: l) (marked_nodes f reach) nil.
+
+(** [enumerate] uses the answer of [enumerate_aux] when it passes the
+  validation, and [enumerate_fallback] otherwise.  It never returns
+  an error. *)
+
 Definition enumerate (f: LTL.function) : res (list node) :=
   let reach := reachable f in
   let enum := enumerate_aux f reach in
-  do s <- nodeset_of_list enum Nodeset.empty;
-  if check_reachable f reach s
-  then OK enum
-  else Error (msg "Linearize: wrong enumeration").
+  match nodeset_of_list enum Nodeset.empty with
+  | OK s =>
+      if check_reachable f reach s
+      then OK enum
+      else OK (enumerate_fallback f reach)
+  | Error _ => OK (enumerate_fallback f reach)
+  end.
 
 (** * Translation from LTL to Linear *)
 

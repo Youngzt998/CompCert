@@ -163,13 +163,7 @@ Definition instrs_well_formed (f: function) : Prop :=
 Definition code_size_bounded (f: function) : Prop :=
   code_size_fits (1 + 2 * debug_var_count (ltl_as_linear f)) (ltl_size f).
 
-(** Needed by [Debugvar]: its analysis ends within [PrimIter.num_iterations] steps.
-  Needed by [Linearize]: its reachability analysis ends within
-  [PrimIter.num_iterations] steps, since every reachable node is among
-  [ltl_labels f].  When this analysis does not end, [Linearize] asks
-  [enumerate_aux] for every node that has a block, and the Caml
-  function that implements [enumerate_aux] lists the reachable nodes
-  alone. *)
+(** Needed by [Debugvar]: its analysis ends within [PrimIter.num_iterations] steps. *)
 
 Definition debug_analysis_bounded (f: function) : Prop :=
   list_length_z (nodup peq (ltl_labels f)) * (debug_var_count (ltl_as_linear f) + 1) + 2
