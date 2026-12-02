@@ -9,9 +9,10 @@
   [check_function_error] for the checks on a function and
   [check_node_error] for the checks on a node of an expression.  It
   then proves that the message names a clause that the program
-  violates ([check_program_names_violated_clause]) and, for a clause
-  on a function, an internal function of the program that violates
-  this clause ([check_functions_names_function]). *)
+  violates ([check_program_names_violated_clause]) and that, when
+  [check_functions] returns an error, the message also names an
+  internal function of the program that violates this clause
+  ([check_functions_names_function]). *)
 
 From Coq Require Import String.
 Require Import Coqlib Errors Maps Integers AST Values Builtins.
