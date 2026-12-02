@@ -14,8 +14,8 @@ Local Open Scope error_monad_scope.
   [check_program], which takes a CompCert C program and returns [OK tt]
   only if the program satisfies this predicate.  When it returns an
   error, the message names a clause of the predicate that the program
-  violates and, except for the clause [defs_count_bounded], the
-  function or the identifier at fault.
+  violates and, except for the clause [defs_count_bounded], a
+  function or an identifier of the program.
 
   [check_program] is the sequence of one check per clause of the
   predicate.  Its error is the error of the first check that fails,
@@ -31,9 +31,11 @@ Local Open Scope error_monad_scope.
   clauses [wf_names_norepet] and [wf_source_form].  [check_program]
   runs [check_functions], which checks these two clauses, before
   [check_wt_program].  The check whose error [check_program] returns
-  is therefore the check of a clause that the program violates:
+  is therefore the check of a clause that the program violates.
   [Cwfcheckcomplete_message] proves it, and proves that the message
-  names this clause. *)
+  names a clause that the program violates and, for a clause on a
+  function, an internal function of the program that violates this
+  clause. *)
 
 (** [gdef] is the type of the global definitions of a CompCert C
   program, written as the predicate writes it. *)
