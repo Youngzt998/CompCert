@@ -141,7 +141,9 @@ Proof.
 - InvGood. apply good_BA_leaf; simpl; auto using gul_nil.
 - InvGood. apply good_BA_leaf; simpl; auto using gul_nil.
 - rewrite ptr64_true. exact D.
-- rewrite ptr64_true. unfold builtin_arg_addr. destruct (builtin_arg_addr_match addr el).
+- rewrite ptr64_true. unfold builtin_arg_addr.
+  destruct (negb (addressing_valid addr)); [ exact D | ].
+  destruct (builtin_arg_addr_match addr el).
   + rewrite ptr64_true. InvGood. destruct H as (A & B & C).
     red; simpl. split; [|split; [|split]].
     * split; auto. constructor; eauto.
