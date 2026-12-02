@@ -33,7 +33,8 @@ Require Import Csizecomplete_measures.
 (** For every budget [B]: on a well-formed CompCert C program whose
   functions satisfy the clause on the size for [B], the RTL program
   that [Compilercomplete.transf_c_program_to_rtl] returns is within
-  the limits for [B]. *)
+  the limits for [B].  The statement is proved in
+  [Csizecompleteproof]. *)
 
 Definition csize_gives_limits_at : Prop :=
   forall (B: Z) (p: Csyntax.program) (rp: RTL.program),
@@ -47,7 +48,8 @@ Definition csize_gives_limits_at : Prop :=
 (** The same statement for the budget [RTLsize.size_budget], which is
   the budget of [Compilercomplete.wf_rtl_limits]: a well-formed
   CompCert C program that satisfies [csize_within] satisfies
-  [Compilercomplete.wf_rtl_limits]. *)
+  [Compilercomplete.wf_rtl_limits].  [Csizecomplete_passes] proves
+  that the statement for every budget implies this statement. *)
 
 Definition csize_gives_limits : Prop :=
   forall (p: Csyntax.program) (rp: RTL.program),

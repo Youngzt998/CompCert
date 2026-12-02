@@ -6,12 +6,13 @@
   CminorSel:
   - the weight of a function, a sum over its syntax of one constant
     per construct.  The constants are chosen from RTL upwards.  The
-    constant of a CminorSel construct is the size, as
-    [RTLsize.function_size] counts it, of the RTL instructions that
-    [RTLgen] generates for the construct.  The constant of a
-    construct of an earlier language is the greatest weight of the
-    code that the next pass generates for the construct, whatever the
-    functions without a definition that the pass calls answer;
+    constant of a CminorSel construct is an upper bound on the size,
+    as [RTLsize.function_size] counts it, of the RTL instructions
+    that [RTLgen] generates for the construct.  The constant of a
+    construct of an earlier language is an upper bound on the weight
+    of the code that the next pass generates for the construct,
+    whatever the functions without a definition that the pass calls
+    answer;
   - the list of the debug variables of a function: the variables that
     the builtins [EF_debug 2] of its body name, and for the languages
     before CminorSel the variables that the external functions of the
@@ -265,13 +266,13 @@ Definition sel_sigs_ok (f: CminorSel.function) : bool :=
 
 (** * Cminor *)
 
-(** The weight of a constant, of an operator, of a load: the greatest
-  weight of the CminorSel expression that [Selection] builds for it,
-  over the weights of its arguments.  The cases that weigh more than
-  one node: the address of a symbol that is reached through an
-  indirection, with an offset; the conversions between unsigned
-  integers and floating-point numbers; a multiplication, a division or
-  a modulus by a constant. *)
+(** The weight of a constant, of an operator, of a load.  [Selection]
+  builds for such a construct a CminorSel expression that weighs at
+  most this weight plus the weights of the arguments of the construct.
+  The cases that weigh more than one node: the address of a symbol
+  that is reached through an indirection, with an offset; the
+  conversions between unsigned integers and floating-point numbers; a
+  multiplication, a division or a modulus by a constant. *)
 
 Definition cm_wconst (c: Cminor.constant) : Z :=
   match c with
@@ -468,9 +469,9 @@ Definition csh_sigs_ok (f: Csharpminor.function) : bool :=
 
 (** * Clight *)
 
-(** The weights of the constructs of Clight: the greatest weight of
-  the Csharpminor code that [Cshmgen] builds, over the weights of the
-  arguments. *)
+(** The weights of the constructs of Clight.  [Cshmgen] builds for a
+  construct Csharpminor code that weighs at most the weight of the
+  construct plus the weights of its arguments. *)
 
 (** A cast: at most two operators and a constant. *)
 
@@ -619,7 +620,7 @@ Definition c_wset : Z := 30.
 
 (** The left-hand side of an assignment is translated into a variable
   when it is a variable.  Any other left-hand side can become a member
-  in Clight, even when it is no member in the source: [SimplExpr]
+  in Clight, even when it is not a member in the source: [SimplExpr]
   simplifies [*&e] into [e].  Such a left-hand side is weighed as a
   bit-field: [Cshmgen] writes its address twice. *)
 

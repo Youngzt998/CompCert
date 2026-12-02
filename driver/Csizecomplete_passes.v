@@ -23,12 +23,13 @@
   kind that the pass calls.
 
   The file then proves [csize_gives_limits_at_of_passes]: the six
-  statements imply [Csizecomplete.csize_gives_limits_at].  The proof
-  follows a function of the RTL program back through the six passes
-  to a function of the CompCert C program.  The predicates of
-  well-formedness of the intermediate programs come from the
-  completeness theorems of the first five passes
-  ([SimplExprcompleteproof], [SimplLocalscompleteproof],
+  statements imply [Csizecomplete.csize_gives_limits_at].
+  [Csizecompleteproof] applies this theorem to the proofs of the six
+  statements.  The proof of the theorem follows a function of the RTL
+  program back through the six passes to a function of the CompCert C
+  program.  The predicates of well-formedness of the intermediate
+  programs come from the completeness theorems of the first five
+  passes ([SimplExprcompleteproof], [SimplLocalscompleteproof],
   [Cshmgencompleteproof], [Cminorgencompleteproof],
   [Selectioncompleteproof]).  [csize_gives_limits_of_at] proves that
   [Csizecomplete.csize_gives_limits_at] implies
@@ -55,7 +56,8 @@ Local Open Scope Z_scope.
   [cl_weight_locals], the weight of a function that [SimplLocals]
   reads, and its debug variables are [cl_debug_idents_locals]: both
   count the parameters and the local variables, as the weight and the
-  debug variables of the CompCert C function do. *)
+  debug variables of the CompCert C function do.  The statement is
+  proved in [Csizecomplete_simplexpr]. *)
 
 Definition simplexpr_keeps_csize : Prop :=
   forall p tp,
@@ -71,7 +73,8 @@ Definition simplexpr_keeps_csize : Prop :=
 (** [SimplLocals].  The weight and the debug variables of the input
   count the parameters and the local variables, for which the pass
   writes assignments and debug builtins; those of the output count
-  the statements of the body alone. *)
+  the statements of the body alone.  The statement is proved in
+  [Csizecomplete_simpllocals]. *)
 
 Definition simpllocals_keeps_csize : Prop :=
   forall p tp,
@@ -85,7 +88,8 @@ Definition simpllocals_keeps_csize : Prop :=
   /\ incl (cl_debug_idents tp tf) (cl_debug_idents_locals p f).
 
 (** [Cshmgen].  No signature of the Csharpminor function has an
-  argument of type [Xany32], whatever the Clight function is. *)
+  argument of type [Xany32], whatever the Clight function is.  The
+  statement is proved in [Csizecomplete_cshmgen]. *)
 
 Definition cshmgen_keeps_csize : Prop :=
   forall p tp,
@@ -101,7 +105,8 @@ Definition cshmgen_keeps_csize : Prop :=
 
 (** [Cminorgen].  The pass keeps the signature of a function and of
   a call, so the signatures of the Cminor function have no argument
-  of type [Xany32] if those of the Csharpminor function have none. *)
+  of type [Xany32] if those of the Csharpminor function have none.
+  The statement is proved in [Csizecomplete_cminorgen]. *)
 
 Definition cminorgen_keeps_csize : Prop :=
   forall p tp,
@@ -116,13 +121,16 @@ Definition cminorgen_keeps_csize : Prop :=
   /\ (csh_sigs_ok f = true -> cm_sigs_ok tf = true).
 
 (** [Selection].  The weight of a Cminor switch of [n] cases is
-  [cm_wswitch n] besides the weight of its argument, so the statement
+  [cm_wswitch n] plus the weight of its argument, so the statement
   bounds the code that the pass builds from the decision tree of
   [Selection.sel_switch_tree] by a function of the number of cases
   alone.  The pass turns a call of an external function into a
   builtin of this function when [ef_inline] holds of it: the debug
   variables of the Cminor function therefore count the variables that
-  the external functions of the program name. *)
+  the external functions of the program name.  The statement is
+  proved in [Csizecomplete_selection], with the bounds of
+  [Csizecomplete_selectop] and [Csizecomplete_selectlong] on the
+  weight of the expressions that the pass builds for the operators. *)
 
 Definition selection_keeps_csize : Prop :=
   forall p tp,
@@ -141,7 +149,8 @@ Definition selection_keeps_csize : Prop :=
   of the RTL function names is a debug variable of the CminorSel
   function, and the RTL function satisfies the clause of
   [RTLlimits] on the signatures if the signatures of the CminorSel
-  function have no argument of type [Xany32]. *)
+  function have no argument of type [Xany32].  The statement is
+  proved in [Csizecomplete_rtlgen]. *)
 
 Definition rtlgen_keeps_csize : Prop :=
   forall p tp,
