@@ -318,14 +318,37 @@ Fixpoint chain_switch (dfl: nat) (seen: list Z) (cases: table) : comptree :=
       else CTifeq key act (chain_switch dfl (key :: seen) rem)
   end.
 
+(** [comptree_size t] is the size of the decision tree [t]: two for
+  each comparison and five for each jump table. *)
+
+Fixpoint comptree_size (t: comptree) : Z :=
+  match t with
+  | CTaction _ => 0
+  | CTifeq _ _ t1 => 2 + comptree_size t1
+  | CTiflt _ t1 t2 => 2 + comptree_size t1 + comptree_size t2
+  | CTjumptable _ _ _ t1 => 5 + comptree_size t1
+  end.
+
+(** [comptree_small t cases] checks that the size of [t] is at most
+  four times the number of cases of the table [cases], plus five: the
+  size of a tree with two comparisons per case and one jump table. *)
+
+Definition comptree_small (t: comptree) (cases: table) : bool :=
+  zle (comptree_size t) (4 * list_length_z cases + 5).
+
 (** The decision tree of a switch.  The tree that [compile_switch]
-  returns is used if it passes validation and its jump tables are not
-  too long.  Otherwise [chain_switch] is used if it passes validation.
-  Otherwise there is no tree and the translation fails. *)
+  returns is used if it passes validation, its jump tables are not
+  too long and its size is within the bound of [comptree_small].
+  Otherwise [chain_switch] is used if it passes validation.
+  Otherwise there is no tree and the translation fails.  The size of
+  the tree that is used is within the bound of [comptree_small],
+  whatever [compile_switch] returns (lemma [sel_switch_tree_small] in
+  [SelectSwitchproof]). *)
 
 Definition sel_switch_tree (modulus: Z) (dfl: nat) (cases: table) : option comptree :=
   let t := compile_switch modulus dfl cases in
-  if validate_switch modulus dfl cases t && jumptables_bounded t then Some t else
+  if validate_switch modulus dfl cases t && jumptables_bounded t && comptree_small t cases
+  then Some t else
   let t' := chain_switch dfl nil cases in
   if validate_switch modulus dfl cases t' then Some t' else None.
 
