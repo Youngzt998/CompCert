@@ -32,9 +32,9 @@
     ([simpl_expr_wassign]), and [make_cast] adds at most the weight of
     a cast ([make_cast_weight]);
   - the statement that replaces an assignment to a lifted variable
-    weighs at most 66 besides its value, where the assignment weighs
-    70 besides its value ([Sset_debug_weight]), and its debug variable
-    is the lifted variable ([Sset_debug_debug]);
+    weighs at most 66 in addition to its value, where the assignment
+    weighs 70 in addition to its value ([Sset_debug_weight]), and its
+    debug variable is the lifted variable ([Sset_debug_debug]);
   - [simpl_stmt] increases the weight of no statement
     ([simpl_stmt_weight]), and every debug variable of its result is a
     debug variable of the statement or a lifted variable
@@ -150,9 +150,9 @@ Qed.
 (** [Sset_debug id ty a] is the assignment of [make_cast a ty] to the
   temporary [id], followed by the debug builtin of [id] when
   [Compopts.debug] answers [true].  Its weight is at most 25 for the
-  cast and 41 for the builtin, besides the weight of [a].  The
-  assignment [Sassign (Evar id ty) a] that it replaces weighs 70
-  besides the weight of [a]. *)
+  cast and 41 for the builtin, in addition to the weight of [a].  The
+  assignment [Sassign (Evar id ty) a] that it replaces weighs 70 in
+  addition to the weight of [a]. *)
 
 Lemma Sset_debug_weight:
   forall id ty a, cl_wstmt (Sset_debug id ty a) <= 66 + cl_wexpr a.

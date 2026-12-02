@@ -90,7 +90,9 @@ Definition csize_refused (p: Csyntax.program) : option ident :=
           p.(Ctypes.prog_defs)).
 
 (** The error message of the check of the clause on the size.  It
-  names the clause and the function [csize_refused p]. *)
+  names the clause and, when [csize_refused p] is a function, this
+  function.  [Compilercomplete_csize_message] proves that the checker
+  returns no other message for the clause. *)
 
 Definition csize_error (p: Csyntax.program) : errmsg :=
   match csize_refused p with

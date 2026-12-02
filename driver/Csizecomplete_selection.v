@@ -586,8 +586,8 @@ Proof.
   apply sel_select_expr_calls_ok.
 Qed.
 
-(** The weight of a conditional statement counts 10 besides the
-  condition and the two statements: 5 for the selection, and 5 for
+(** The weight of a conditional statement counts 10 in addition to
+  the condition and the two statements: 5 for the selection, and 5 for
   the variable that stands for a statement that does nothing. *)
 
 Lemma if_conversion_keeps:

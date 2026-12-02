@@ -1092,7 +1092,8 @@ Qed.
 (** * Loads, stores and conditions *)
 
 (** A load weighs at most 5 more than the expression of its address,
-  and so does a store besides the expression of the value stored:
+  and so does a store, in addition to the expression of the value
+  stored:
   when the address fits an addressing mode, the load or the store
   takes the place of the operation that computes the address. *)
 
