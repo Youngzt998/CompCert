@@ -22,7 +22,7 @@
   weight of the expression that [Selection] builds for a constant,
   for an operator, for a load, for a store and for a condition, and
   prove that these expressions pass the test [sel_calls_ok]: they
-  hold no builtin expression, and their calls of the run-time library
+  contain no builtin expression, and their calls of the run-time library
   have signatures without an argument of type [Xany32].  This file
   defines [sel_calls_ok_barg] and [sel_calls_ok_exit], the tests that
   every expression of a builtin argument and of an exit expression
@@ -567,7 +567,7 @@ Proof.
 Qed.
 
 (** The statement that the if-conversion returns is the assignment of
-  a selection.  It names no debug variable and holds no call. *)
+  a selection.  It names no debug variable and contains no call. *)
 
 Lemma if_conversion_base_keeps:
   forall ki env cond id ifso ifnot kont s,

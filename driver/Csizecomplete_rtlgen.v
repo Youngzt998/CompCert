@@ -422,7 +422,7 @@ Definition stmt_debug_in (L: list ident) (k: nat) (s: stmt) : Prop :=
   | _ => True
   end.
 
-(** [split_incl] cuts the hypotheses that a concatenation of lists is
+(** [split_incl] splits the hypotheses that a concatenation of lists is
   included in a list. *)
 
 Ltac split_incl :=
@@ -529,7 +529,7 @@ Definition stmt_sig_ok (k: nat) (s: stmt) : Prop :=
   | _ => True
   end.
 
-(** [split_andb] cuts the hypotheses that a conjunction of tests
+(** [split_andb] splits the hypotheses that a conjunction of tests
   holds, and turns the test of a signature into the condition of
   [RTLlimits]. *)
 

@@ -52,7 +52,7 @@ Theorem check_program_csize_names:
   check_program_csize p = Error e ->
   exists id f,
      e = MSG "In function " :: CTX id
-         :: MSG ": csize_within: the function is too large for the back end" :: nil
+         :: MSG ": csize_within: the function does not satisfy the size clause" :: nil
   /\ In (id, Gfun (Ctypes.Internal f)) p.(Ctypes.prog_defs)
   /\ ~ csize_function size_budget p f.
 Proof.
