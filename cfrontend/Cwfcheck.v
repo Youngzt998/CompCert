@@ -31,7 +31,9 @@ Local Open Scope error_monad_scope.
   clauses [wf_names_norepet] and [wf_source_form].  [check_program]
   runs [check_functions], which checks these two clauses, before
   [check_wt_program].  The check whose error [check_program] returns
-  is therefore the check of a clause that the program violates. *)
+  is therefore the check of a clause that the program violates:
+  [Cwfcheckcomplete_message] proves it, and proves that the message
+  names this clause. *)
 
 (** [gdef] is the type of the global definitions of a CompCert C
   program, written as the predicate writes it. *)

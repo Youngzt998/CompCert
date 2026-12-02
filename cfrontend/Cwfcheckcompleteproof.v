@@ -19,12 +19,12 @@ Theorem check_program_complete_holds: check_program_complete.
 Proof.
   intros p (WT & WF & EXT & HLP & PUB & INI & CNT).
   unfold check_program. cbv zeta.
+  rewrite check_functions_complete by exact WF. cbn [bind].
   rewrite check_wt_program_complete; [ | exact WT | ].
   2: { intros id f IN. split.
        - exact (wf_names_norepet _ _ (WF id f IN)).
        - exact (wf_source_form _ _ (WF id f IN)). }
   cbn [bind].
-  rewrite check_functions_complete by exact WF. cbn [bind].
   rewrite check_externals_well_declared_complete by exact EXT. cbn [bind].
   rewrite check_helpers_declared_complete by exact HLP. cbn [bind].
   rewrite check_public_defined_complete by exact PUB. cbn [bind].
