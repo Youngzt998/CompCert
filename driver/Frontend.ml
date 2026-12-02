@@ -82,6 +82,25 @@ let preprocess ifile ofile =
     command_error "preprocessor" exc;
   end
 
+(* Run a checker of the target on a CompCert C AST.  [opt] is the
+   option that asks for the check, [name] is the name of the check in
+   the timings, and [refusal] is the start of the error message when
+   the checker refuses the AST.  On a target without this checker,
+   the option is an error. *)
+
+let check_csyntax opt name refusal checker sourcename csyntax =
+  match checker with
+  | None ->
+      Diagnostics.fatal_error Diagnostics.no_loc
+        "option %s not supported on this platform" opt
+  | Some check_program ->
+      begin match Timing.time name check_program csyntax with
+      | Errors.OK () -> ()
+      | Errors.Error msg ->
+          Diagnostics.fatal_error (Diagnostics.file_loc sourcename)
+            "%s: %a" refusal print_error msg
+      end
+
 (* From preprocessed C to Csyntax *)
 
 let parse_c_file sourcename ifile =
@@ -106,19 +125,17 @@ let parse_c_file sourcename ifile =
      with the checker of the target.
      In interpreter mode, the AST is given to no compilation pass
      and the check is skipped. *)
-  if !option_fcheckwf && not !option_interp then begin
-    match Cwfchecktarget.checker with
-    | None ->
-        Diagnostics.fatal_error Diagnostics.no_loc
-          "option -fcheck-wf not supported on this platform"
-    | Some check_program ->
-        begin match Timing.time "Well-formedness check" check_program csyntax with
-        | Errors.OK () -> ()
-        | Errors.Error msg ->
-            Diagnostics.fatal_error (Diagnostics.file_loc sourcename)
-              "the CompCert C program is not well formed: %a" print_error msg
-        end
-  end;
+  if !option_fcheckwf && not !option_interp then
+    check_csyntax "-fcheck-wf" "Well-formedness check"
+      "the CompCert C program is not well formed"
+      Cwfchecktarget.checker sourcename csyntax;
+  (* Check the well-formedness of the CompCert C AST and the size of
+     its functions if requested, with the size checker of the target.
+     In interpreter mode, the check is skipped. *)
+  if !option_fchecksize && not !option_interp then
+    check_csyntax "-fcheck-size" "Size check"
+      "the size check refuses the CompCert C program"
+      Cwfchecktarget.size_checker sourcename csyntax;
   csyntax
 
 let init () =

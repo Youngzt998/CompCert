@@ -149,7 +149,7 @@ Separate Extraction
    Ctyping.typecheck_program
    Ctyping.epostincr Ctyping.epostdecr Ctyping.epreincr Ctyping.epredecr
    Ctyping.eselection
-   Cwfchecktarget.checker
+   Cwfchecktarget.checker Cwfchecktarget.size_checker
    Ctypes.make_program
    Clight.type_of_function
    Conventions1.callee_save_type Conventions1.is_float_reg
