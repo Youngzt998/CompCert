@@ -324,14 +324,18 @@ Require Selection RTLgencomplete.
   The pass calls four functions that are declared without a definition.
 
   [Selection.compile_switch] builds the decision tree of a switch.  The
-  pass uses this tree only if [Switch.validate_switch] accepts it and
+  pass uses this tree only if [Switch.validate_switch] accepts it,
   each of its jump tables has a length that the typing rule
-  [RTLtyping.wt_Ijumptable] accepts ([Selection.jumptables_bounded]).
-  Otherwise the pass uses the tree [Selection.chain_switch], which is
-  computed from the table and the default exit of the switch, holds no
-  jump table, and passes the validation whenever every key of the table
-  is a value of the selector, as the clause [switch_keys_in_range] says
-  (theorem [SelectSwitchproof.chain_switch_valid]).
+  [RTLtyping.wt_Ijumptable] accepts ([Selection.jumptables_bounded]),
+  and its size is at most four times the number of cases of the switch
+  plus five ([Selection.comptree_small]).  Otherwise the pass uses the
+  tree [Selection.chain_switch], which is computed from the table and
+  the default exit of the switch, holds no jump table, and passes the
+  validation whenever every key of the table is a value of the
+  selector, as the clause [switch_keys_in_range] says (theorem
+  [SelectSwitchproof.chain_switch_valid]).  The size of the tree that
+  the pass uses is within this bound, whatever the function returns
+  (lemma [SelectSwitchproof.sel_switch_tree_small]).
 
   The pass uses the answers of the three other functions unchecked.
   Its errors come from the lookup of the runtime helper functions, from
