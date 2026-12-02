@@ -244,9 +244,11 @@ else
 COMPLETENESS=
 endif
 
-# The checker of well-formedness of CompCert C that the target provides
-# to the driver (in $(ARCH)_$(BITSIZE)/ or $(ARCH)/): the checker of
-# Cwfcheck.v for x86, 64 bits; none for the other targets
+# The checkers of CompCert C programs that the target provides to the
+# driver (in $(ARCH)_$(BITSIZE)/ or $(ARCH)/): for x86, 64 bits, the
+# checker of the well-formedness predicate joined with the limits of
+# the back end and the checker of the size clause; none for the other
+# targets
 
 WFCHECK=Cwfchecktarget.v
 
