@@ -98,9 +98,9 @@ Definition csize_error (p: Csyntax.program) : errmsg :=
   match csize_refused p with
   | Some id =>
       MSG "In function " :: CTX id
-      :: MSG ": csize_within: the function is too large for the back end" :: nil
+      :: MSG ": csize_within: the function does not satisfy the size clause" :: nil
   | None =>
-      msg "csize_within: a function is too large for the back end"
+      msg "csize_within: a function does not satisfy the size clause"
   end.
 
 (** [check_program_csize p] succeeds only if the program [p]

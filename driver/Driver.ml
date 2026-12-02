@@ -231,7 +231,7 @@ Code generation options: (use -fno-<opt> to turn off -f<opt>)
   -sdump         Save info for post-linking validation in <file>.json
   -fcheck-wf     Check that the generated CompCert C is well formed [off]
   -fcheck-size   Check that the generated CompCert C is well formed and that
-                 none of its functions is too large for the back end [off]
+                 each of its functions satisfies the size clause [off]
 |} ^
   general_help ^
   warning_help ^

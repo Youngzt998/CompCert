@@ -9,7 +9,7 @@
     constant of a CminorSel construct is an upper bound on the size,
     as [RTLsize.function_size] counts it, of the RTL instructions
     that [RTLgen] generates for the construct.  The constant of a
-    construct of an earlier language is an upper bound on the weight
+    construct of a language before CminorSel is an upper bound on the weight
     of the code that the next pass generates for the construct,
     whatever the functions without a definition that the pass calls
     answer;
@@ -555,12 +555,12 @@ with cl_wls (ls: Clight.labeled_statements) : Z :=
   | Clight.LScons _ s ls' => 40 + cl_wstmt s + cl_wls ls'
   end.
 
-(** The weight of a function that [Cshmgen] reads. *)
+(** The weight of a function that [Cshmgen] translates. *)
 
 Definition cl_weight (f: Clight.function) : Z :=
   list_length_z f.(Clight.fn_params) + 5 + cl_wstmt f.(Clight.fn_body).
 
-(** The weight of a function that [SimplLocals] reads.  The pass
+(** The weight of a function that [SimplLocals] translates.  The pass
   writes, for a parameter, a debug builtin and an assignment or a
   store, and for a variable that stays in memory, a debug builtin. *)
 
@@ -593,13 +593,13 @@ Definition debug_externals_c {F: Type} (defs: list (ident * globdef (Ctypes.fund
                        | _ => nil
                        end) defs.
 
-(** The debug variables of a function that [Cshmgen] reads. *)
+(** The debug variables of a function that [Cshmgen] translates. *)
 
 Definition cl_debug_idents (p: Clight.program) (f: Clight.function) : list ident :=
   cl_dstmt f.(Clight.fn_body) ++ debug_externals_c p.(Ctypes.prog_defs).
 
-(** The debug variables of a function that [SimplLocals] reads: the
-  pass can write a debug builtin for each parameter and for each local
+(** The debug variables of a function that [SimplLocals] translates:
+  the pass can write a debug builtin for each parameter and for each local
   variable. *)
 
 Definition cl_debug_idents_locals (p: Clight.program) (f: Clight.function) : list ident :=

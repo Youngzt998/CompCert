@@ -55,7 +55,7 @@ Local Open Scope Z_scope.
 
 (** * The calls of an expression *)
 
-(** [sel_calls_ok a] is true when the expression [a] holds no builtin
+(** [sel_calls_ok a] is true when the expression [a] contains no builtin
   expression and the signature of every call of the run-time library
   in [a] passes [sig_ok]. *)
 

@@ -3,16 +3,16 @@
 
   [Csizecomplete_measures] defines two weights of a Clight function.
   Both count 5 and the weight of the body.  [cl_weight_locals], the
-  weight of a function that [SimplLocals] reads, counts 168 more for
+  weight of a function that [SimplLocals] translates, counts 168 more for
   each parameter and 51 more for each local variable.  [cl_weight],
-  the weight of a function that [Cshmgen] reads, counts 1 more for
+  the weight of a function that [Cshmgen] translates, counts 1 more for
   each parameter.  [Csizecomplete_measures] defines two lists of debug
-  variables in the same way.  Both hold the variables that the
+  variables in the same way.  Both contain the variables that the
   builtins [EF_debug 2] of the body and the external functions of the
   program name.  [cl_debug_idents_locals], the list of a function
-  that [SimplLocals] reads, holds the parameters and the local
+  that [SimplLocals] translates, contains the parameters and the local
   variables as well.  [cl_debug_idents] is the list of a function
-  that [Cshmgen] reads.
+  that [Cshmgen] translates.
 
   This file proves [Csizecomplete_passes.simpllocals_keeps_csize]
   ([simpllocals_keeps_csize_holds]): every internal function of the
@@ -88,7 +88,7 @@ Proof.
 Qed.
 
 (** The weight of an assignment without the weight of its value
-  ([cl_wassign]) reads whether the left-hand side is a member.
+  ([cl_wassign]) depends on whether the left-hand side is a member.
   [simpl_expr] returns a member exactly when its argument is a
   member. *)
 
