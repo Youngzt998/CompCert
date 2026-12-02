@@ -159,19 +159,29 @@ let expand_builtin_memcpy_small sz al src dst =
       end in
   copy (addressing_of_builtin_arg src) (addressing_of_builtin_arg dst) sz
 
+(* The size [sz] of a big copy is a Coq integer, which can be as large
+   as [Ptrofs.max_unsigned].  The count of 4-byte words is loaded into
+   ECX when it fits in 32 bits, and into RCX as a 64-bit constant
+   otherwise.  In 64-bit mode, "rep movsl" takes its count from RCX,
+   and a move into ECX clears the upper half of RCX. *)
+
 let expand_builtin_memcpy_big sz al src dst =
   if src <> BA (IR RSI) then emit_lea RSI (addressing_of_builtin_arg src);
   if dst <> BA (IR RDI) then emit_lea RDI (addressing_of_builtin_arg dst);
   (* TODO: movsq? *)
-  emit (Pmovl_ri (RCX,coqint_of_camlint (Int32.of_int (sz / 4))));
+  let count = Z.div sz _4z
+  and rem = Z.to_int (Z.modulo sz _4z) in
+  if Z.le count Integers.Int.max_unsigned
+  then emit (Pmovl_ri (RCX, count))
+  else emit (Pmovq_ri (RCX, count));
   emit Prep_movsl;
-  if sz mod 4 >= 2 then emit Pmovsw;
-  if sz mod 2 >= 1 then emit Pmovsb
+  if rem >= 2 then emit Pmovsw;
+  if rem mod 2 >= 1 then emit Pmovsb
 
 let expand_builtin_memcpy sz al args =
   let (dst, src) = match args with [d; s] -> (d, s) | _ -> assert false in
-  if sz <= 32
-  then expand_builtin_memcpy_small sz al src dst
+  if Z.le sz (Z.of_uint 32)
+  then expand_builtin_memcpy_small (Z.to_int sz) al src dst
   else expand_builtin_memcpy_big sz al src dst
 
 (* Handling of volatile reads and writes *)
@@ -603,7 +613,7 @@ let expand_instruction instr =
        | EF_vstore chunk ->
           expand_builtin_vstore chunk args
        | EF_memcpy(sz, al) ->
-          expand_builtin_memcpy (Z.to_int sz) (Z.to_int al) args
+          expand_builtin_memcpy sz (Z.to_int al) args
        | EF_annot_val(kind,txt, targ) ->
           expand_annot_val kind txt targ args res
        | EF_annot _ | EF_debug _ | EF_inline_asm _ ->
