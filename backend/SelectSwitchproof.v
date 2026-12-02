@@ -116,10 +116,25 @@ Proof.
   destruct (In_dec zeq key seen); simpl; auto.
 Qed.
 
+(** The chain has at most one comparison per case of the table: its
+  size is at most twice the number of cases. *)
+
+Lemma chain_switch_size:
+  forall dfl cases seen,
+  comptree_size (chain_switch dfl seen cases) <= 2 * list_length_z cases.
+Proof.
+  induction cases as [ | [key act] rem]; intros seen; cbn [chain_switch].
+- change (list_length_z (@nil (Z * nat))) with 0. cbn [comptree_size]. lia.
+- rewrite list_length_z_cons. destruct (In_dec zeq key seen); cbn [comptree_size].
+  + generalize (IHrem seen); lia.
+  + generalize (IHrem (key :: seen)); lia.
+Qed.
+
 (** * The decision tree of a switch *)
 
-(** The tree that [sel_switch_tree] returns passes validation, and its
-  jump tables are not too long. *)
+(** The tree that [sel_switch_tree] returns passes validation, its jump
+  tables are not too long, and its size is at most four times the
+  number of cases of the table, plus five. *)
 
 Lemma sel_switch_tree_valid:
   forall modulus dfl cases t,
@@ -128,7 +143,8 @@ Lemma sel_switch_tree_valid:
 Proof.
   unfold sel_switch_tree; intros.
   destruct (validate_switch modulus dfl cases (compile_switch modulus dfl cases)
-            && jumptables_bounded (compile_switch modulus dfl cases)) eqn:T1.
+            && jumptables_bounded (compile_switch modulus dfl cases)
+            && comptree_small (compile_switch modulus dfl cases) cases) eqn:T1.
 - inv H. InvBooleans. auto.
 - destruct (validate_switch modulus dfl cases (chain_switch dfl nil cases)) eqn:T2; inv H. auto.
 Qed.
@@ -140,10 +156,26 @@ Lemma sel_switch_tree_bounded:
 Proof.
   unfold sel_switch_tree; intros.
   destruct (validate_switch modulus dfl cases (compile_switch modulus dfl cases)
-            && jumptables_bounded (compile_switch modulus dfl cases)) eqn:T1.
+            && jumptables_bounded (compile_switch modulus dfl cases)
+            && comptree_small (compile_switch modulus dfl cases) cases) eqn:T1.
 - inv H. InvBooleans. auto.
 - destruct (validate_switch modulus dfl cases (chain_switch dfl nil cases)); inv H.
   apply chain_switch_bounded.
+Qed.
+
+Lemma sel_switch_tree_small:
+  forall modulus dfl cases t,
+  sel_switch_tree modulus dfl cases = Some t ->
+  comptree_size t <= 4 * list_length_z cases + 5.
+Proof.
+  unfold sel_switch_tree; intros.
+  destruct (validate_switch modulus dfl cases (compile_switch modulus dfl cases)
+            && jumptables_bounded (compile_switch modulus dfl cases)
+            && comptree_small (compile_switch modulus dfl cases) cases) eqn:T1.
+- inv H. apply andb_prop in T1. destruct T1 as [_ SMALL].
+  exact (proj_sumbool_true _ SMALL).
+- destruct (validate_switch modulus dfl cases (chain_switch dfl nil cases)); inv H.
+  generalize (chain_switch_size dfl cases nil) (list_length_z_pos cases); lia.
 Qed.
 
 (** [sel_switch_tree] returns a tree on every table whose keys are in
@@ -156,7 +188,8 @@ Lemma sel_switch_tree_defined:
 Proof.
   unfold sel_switch_tree; intros.
   destruct (validate_switch modulus dfl cases (compile_switch modulus dfl cases)
-            && jumptables_bounded (compile_switch modulus dfl cases)).
+            && jumptables_bounded (compile_switch modulus dfl cases)
+            && comptree_small (compile_switch modulus dfl cases) cases).
 - eauto.
 - rewrite chain_switch_valid by auto. eauto.
 Qed.
