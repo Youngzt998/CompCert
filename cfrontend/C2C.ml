@@ -756,6 +756,94 @@ let convertFloat f kind =
 
     | Z.Zneg _ -> assert false
 
+(** Functions of the C library that have an external function of their own *)
+
+(* [library_function name] is the external function for the function
+   [name] of the C library, with the type that the library gives to
+   this function (ISO C99 sections 7.20.3.3 and 7.20.3.2). *)
+
+let library_function name =
+  let prototype tres targ =
+    C.TFun(tres, Some [({C.name = ""; stamp = 0}, targ)], false, []) in
+  match name with
+  | "malloc" ->
+      Some (AST.EF_malloc,
+            prototype (C.TPtr(C.TVoid [], []))
+                      (C.TInt(Cutil.size_t_ikind(), [])))
+  | "free" ->
+      Some (AST.EF_free,
+            prototype (C.TVoid []) (C.TPtr(C.TVoid [], [])))
+  | _ -> None
+
+(* A declaration of such a function with external linkage and with a
+   type that is compatible with the type of the library function
+   denotes the library function (section 7.1.4 paragraph 2).  If the
+   declaration has no prototype, the declared type does not have the
+   signature of the external function.  The function then gets the
+   composite type of the two types (section 6.2.7 paragraph 3), which
+   has the prototype of the library function and therefore the
+   signature of the external function.  [library_declaration_type]
+   returns this composite type for such a declaration, and [None] for
+   every other declaration. *)
+
+let library_declaration_type env (sto, id, ty, _) =
+  match Cutil.unroll env ty with
+  | C.TFun(_, None, _, _) when sto <> C.Storage_static ->
+      begin match library_function id.C.name with
+      | Some(_, tylib) -> Cutil.combine_types Cutil.AttrCompat env ty tylib
+      | None -> None
+      end
+  | _ -> None
+
+(* The functions that get such a composite type in the program being
+   converted: their names, with the conversion of the composite type. *)
+
+let library_types : (string, coq_type) Hashtbl.t = Hashtbl.create 3
+
+let record_library_types env p =
+  List.iter
+    (fun g ->
+      match g.gdesc with
+      | C.Gdecl((_, id, _, _) as d) ->
+          begin match library_declaration_type env d with
+          | Some ty ->
+              Hashtbl.replace library_types id.C.name (convertTyp env ty)
+          | None -> ()
+          end
+      | _ -> ())
+    p
+
+(* In CompCert C, a call has a behavior only if the type of its
+   function is the type of the definition of the function that is
+   called, with one parameter for each argument.  [library_callee fn
+   args' fn'] is the conversion of the function [fn] of a call, where
+   [args'] are the converted arguments and [fn'] is the conversion of
+   [fn] at its own type.  If [fn] names a function recorded in
+   [library_types], and the call has one argument for each parameter of
+   the recorded type, each of which converts to the type of its
+   parameter, the result is that function at the recorded type.  The
+   arguments that section 6.5.2.2 paragraph 6 allows in a call through
+   a declaration without a prototype have the types of the parameters,
+   so that their conversion leaves them unchanged.  In every other case
+   the result is [fn']. *)
+
+let library_callee fn args' fn' =
+  let rec length = function
+    | Enil -> 0
+    | Econs(_, rl) -> 1 + length rl in
+  match fn.edesc with
+  | C.EVar id ->
+      begin match Hashtbl.find_opt library_types id.C.name with
+      | Some(Tfunction(targs, _, _) as ty)
+        when length args' = List.length targs ->
+          begin match Ctyping.check_arguments args' targs with
+          | Errors.OK _ -> Evalof(Evar(intern_string id.C.name, ty), ty)
+          | Errors.Error _ -> fn'
+          end
+      | _ -> fn'
+      end
+  | _ -> fn'
+
 (** Expressions *)
 
 let check_volatile_bitfield env e =
@@ -1001,7 +1089,9 @@ let rec convertExpr env e =
       end;
       checkResultType env e.etyp;
       List.iter (fun arg -> checkArgumentType env arg.etyp) args;
-      ewrap (Ctyping.ecall (convertExpr env fn) (convertExprList env args))
+      let args' = convertExprList env args in
+      let fn' = library_callee fn args' (convertExpr env fn) in
+      ewrap (Ctyping.ecall fn' args')
 
 and convertLvalue env e =
   match e.edesc with
@@ -1198,20 +1288,25 @@ let convertFundef loc env fd =
 
 let re_builtin = Str.regexp "__builtin_"
 
-let convertFundecl env (sto, id, ty, optinit) =
+let convertFundecl env ((sto, id, ty, optinit) as d) =
+  let ty' =
+    match library_declaration_type env d with
+    | Some ty' -> ty'
+    | None -> ty in
   let (args, res, cconv) =
-    match convertTyp env ty with
+    match convertTyp env ty' with
     | Tfunction(args, res, cconv) -> (args, res, cconv)
     | _ -> assert false in
   let id' = intern_string id.name in
   let sg = signature_of_type args res cconv in
   let ef =
-    if id.name = "malloc" then AST.EF_malloc else
-    if id.name = "free" then AST.EF_free else
-    if Str.string_match re_builtin id.name 0
-    && List.mem_assoc id.name builtins.builtin_functions
-    then AST.EF_builtin(id.name, sg)
-    else AST.EF_external(id.name, sg) in
+    match library_function id.name with
+    | Some(ef, _) -> ef
+    | None ->
+        if Str.string_match re_builtin id.name 0
+        && List.mem_assoc id.name builtins.builtin_functions
+        then AST.EF_builtin(id.name, sg)
+        else AST.EF_external(id.name, sg) in
   (id',  AST.Gfun(Ctypes.External(ef, args, res, cconv)))
 
 (** Initializers *)
@@ -1523,6 +1618,7 @@ let convertProgram p =
   Hashtbl.clear decl_atom;
   Hashtbl.clear stringTable;
   Hashtbl.clear wstringTable;
+  Hashtbl.clear library_types;
   let p = cleanupGlobals (Env.initial_declarations() @ p) in
   try
     let env = translEnv Env.empty p in
@@ -1533,6 +1629,7 @@ let convertProgram p =
                        (string_of_errmsg msg)
     | Errors.OK ce ->
         comp_env := ce;
+        record_library_types env p;
         let gl1 = convertGlobdecls env [] p in
         let gl2 = globals_for_strings gl1 in
         let gl3 = add_helper_functions gl2 in

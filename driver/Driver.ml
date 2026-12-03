@@ -203,6 +203,9 @@ Code generation options: (use -fno-<opt> to turn off -f<opt>)
   -fpic / -fPIC  Generate position-independent code [off]
   -fpie / -fPIE  Generate position-independent executables [on if supported]
   -ffpu          Use FP registers for some integer operations [on]
+  -fregalloc     Allocate pseudo-registers with the register allocator; when
+                 turned off, keep every pseudo-register in a stack slot
+                 (x86 in 64-bit mode only) [on]
   -fsmall-data <n>  Set maximal size <n> for allocation in small data area
   -fsmall-const <n>  Set maximal size <n> for allocation in small constant area
   -falign-functions <n>  Set alignment (in bytes) of function entry points
@@ -226,6 +229,9 @@ Code generation options: (use -fno-<opt> to turn off -f<opt>)
   -dasm          Save generated assembly in <file>.s
   -dall          Save all generated intermediate files in <file>.<ext>
   -sdump         Save info for post-linking validation in <file>.json
+  -fcheck-wf     Check that the generated CompCert C is well formed [off]
+  -fcheck-size   Check that the generated CompCert C is well formed and that
+                 each of its functions satisfies the size clause [off]
 |} ^
   general_help ^
   warning_help ^
@@ -367,6 +373,8 @@ let cmdline_actions =
   Exact "-sdump", Set option_sdump;
   Exact "-sdump-suffix", String (fun s -> option_sdump := true; sdump_suffix:= s);
   Exact "-sdump-folder", String (fun s -> AsmToJSON.sdump_folder := s);] @
+  f_opt "check-wf" option_fcheckwf @
+  f_opt "check-size" option_fchecksize @
 (* General options *)
    general_options @
 (* Diagnostic options *)
@@ -391,6 +399,7 @@ let cmdline_actions =
 (* Code generation options *)
   @ f_opt "fpu" option_ffpu
   @ f_opt "sse" option_ffpu (* backward compatibility *)
+  @ f_opt "regalloc" option_fregalloc
   @ [
 (* Catch options that are not handled *)
   Prefix "-", Self (fun s ->

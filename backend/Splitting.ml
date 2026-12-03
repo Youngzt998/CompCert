@@ -50,12 +50,28 @@ let unify lr1 lr2 =
     | _, _   -> assert false
   end
 
+(* Every register of the renamed function stands for a register of the
+   original function.  We record this correspondence, so that the
+   register allocator can relate the types of the renamed function
+   to the types of the original function, which are the types that
+   the validator of the allocation uses. *)
+
+let reg_sources = (Hashtbl.create 123 : (int, reg) Hashtbl.t)
+
+let new_reg_for r =
+  let r' = XTL.new_reg() in
+  Hashtbl.add reg_sources (P.to_int r') r;
+  r'
+
+let source_of_reg r' =
+  Hashtbl.find_opt reg_sources (P.to_int r')
+
 let reg_for lr =
   let lr = repr lr in
   match lr.kind with
   | Link _ -> assert false
   | Reg r -> r
-  | Var -> let r = XTL.new_reg() in lr.kind <- Reg r; r
+  | Var -> let r = new_reg_for lr.source in lr.kind <- Reg r; r
 
 (* Live range inference is a variant on liveness analysis.
    At each PC and for each register, liveness analysis determines
@@ -134,7 +150,7 @@ let ren_reg map r =
   try
     reg_for (RMap.find r map)
   with Not_found ->
-    XTL.new_reg()
+    new_reg_for r
 
 let ren_regs map rl =
   List.map (ren_reg map) rl
@@ -173,6 +189,7 @@ let ren_instr f maps pc i =
 
 let rename_function f =
   Hashtbl.clear live_range_cache;
+  Hashtbl.clear reg_sources;
   let maps =
     match analysis f with
     | None -> assert false
