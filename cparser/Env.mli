@@ -49,6 +49,14 @@ val empty : t
 val new_scope : t -> t
 val in_current_scope : t -> C.ident -> bool
 
+(* Whether the identifier was declared with internal or external linkage
+   in the current block scope, see [add_ident_with_linkage] *)
+val declared_with_linkage : t -> C.ident -> bool
+
+(* Whether the typedef name, which the environment binds, was declared
+   in a block.  Otherwise it was declared at file scope or is built in. *)
+val typedef_of_block : t -> C.ident -> bool
+
 val lookup_ident : t -> string -> C.ident * ident_info
 val lookup_struct : t -> string -> C.ident * composite_info
 val lookup_union : t -> string -> C.ident * composite_info
@@ -73,11 +81,22 @@ val enter_typedef : t -> string -> typedef_info -> C.ident * t
 val enter_enum : t -> string -> enum_info -> C.ident * t
 
 val add_ident : t -> C.ident -> C.storage -> C.typ -> t
+
+(* Like [add_ident], for a declaration with internal or external linkage
+   that appears in a block scope.  The identifier, which may be that of
+   a declaration of an enclosing scope, then belongs to the current scope
+   for [in_current_scope]. *)
+val add_ident_with_linkage : t -> C.ident -> C.storage -> C.typ -> t
+
 val add_composite : t -> C.ident -> composite_info -> t
 val add_typedef : t -> C.ident -> typedef_info -> t
 val add_enum : t -> C.ident -> enum_info -> t
 
 val add_types : t -> t -> t
+
+(* [rebase_scope env_base env_inner env_outer] is [env_outer] with the
+   new scope and the bindings that [env_inner] adds to [env_base] *)
+val rebase_scope : t -> t -> t -> t
 
 (* Initial environment describing the builtin types and functions *)
 

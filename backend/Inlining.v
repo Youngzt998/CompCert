@@ -15,6 +15,7 @@
 Require Import Coqlib Wfsimpl Maps Errors Integers Memory.
 Require Import AST Linking.
 Require Import Op Registers RTL.
+Require Import RTLsize.
 
 (** ** Environment of inlinable functions *)
 
@@ -250,6 +251,75 @@ Definition tailcontext (ctx: context) (dpc dreg nreg: positive) (sz: Z) :=
      mstk := Z.max sz 0;
      retinfo := ctx.(retinfo) |}.
 
+(** ** Tests before the expansion of a call *)
+
+(** The environment is built from the answers of [should_inline], which
+  is declared without a definition and may select any internal function.
+  A call is expanded only if its signature agrees with the signature of
+  the function selected, as far as the typing of the function built
+  needs, and if the copy fits in the stack block of this function.  A
+  call that fails a test is kept, as a call to a function outside the
+  environment is. *)
+
+(** [typs_prefix_eq l1 l2]: the two lists give the same type to every
+  position that both have. *)
+
+Fixpoint typs_prefix_eq (l1 l2: list typ) : bool :=
+  match l1, l2 with
+  | t1 :: l1', t2 :: l2' => proj_sumbool (typ_eq t1 t2) && typs_prefix_eq l1' l2'
+  | _, _ => true
+  end.
+
+(** The test before a call of signature [sg] to the function [f].
+  [add_moves] pairs the arguments of the call with the parameters of
+  [f] in order, for as long as both lists last, and [inline_return]
+  moves the register returned by the copy of [f] into the result
+  register of the call: the arguments and the parameters must have the
+  same types where they are paired, and the two results the same type. *)
+
+Definition call_test (sg: signature) (f: function) : bool :=
+  typs_prefix_eq (proj_sig_args sg) (proj_sig_args f.(fn_sig))
+  && proj_sumbool (typ_eq (proj_sig_res sg) (proj_sig_res f.(fn_sig))).
+
+(** The test before a tail call of signature [sg] to the function [f],
+  in the copy with context [ctx].  If this copy has no return point
+  ([ctx.(retinfo)] is [None]), a return or a tail call that the copy
+  of [f] keeps is typed against the result of the function built,
+  which is the result of [sg]; the typing rules of [Ireturn] and
+  [Itailcall] compare the field [sig_res] itself, so the two results
+  must be the same [xtype].  If this copy has a return point, the copy
+  of [f] returns to it as the copy made at a call does, and the test
+  is the test of a call. *)
+
+Definition tailcall_test (ctx: context) (sg: signature) (f: function) : bool :=
+  match ctx.(retinfo) with
+  | None =>
+      typs_prefix_eq (proj_sig_args sg) (proj_sig_args f.(fn_sig))
+      && proj_sumbool (xtype_eq sg.(sig_res) f.(fn_sig).(sig_res))
+  | Some _ =>
+      call_test sg f
+  end.
+
+(** The tests on the stack block.  The copy of [f] made at a call (resp.
+  a tail call) of the copy with context [ctx] occupies the part of the
+  stack block that [callcontext] (resp. [tailcontext]) gives it.  The
+  copy is made only if this part ends at most at [Ptrofs.max_signed].
+  The stack block of the function built then exceeds
+  [Ptrofs.max_signed] only if the stack block of the function
+  transformed does. *)
+
+Definition stack_test_call (ctx: context) (f: function) : bool :=
+  proj_sumbool
+    (zle (align (ctx.(dstk) + ctx.(mstk)) (min_safe_alignment f.(fn_stacksize))
+          + Z.max f.(fn_stacksize) 0)
+         Ptrofs.max_signed).
+
+Definition stack_test_tail (ctx: context) (f: function) : bool :=
+  proj_sumbool
+    (zle (align ctx.(dstk) (min_safe_alignment f.(fn_stacksize))
+          + Z.max f.(fn_stacksize) 0)
+         Ptrofs.max_signed).
+
 (** ** Recursive expansion and copying of a CFG *)
 
 (** Insert "move" instructions to copy the arguments of an inlined
@@ -342,11 +412,14 @@ Definition inline_return (ctx: context) (or: option reg) (retinfo: node * reg) :
   [spc ctx pc].
 
   [Icall] instructions are either replaced by a "goto" to the expansion
-  of the called function, or shifted as described above.
+  of the called function, or shifted as described above.  The expansion
+  takes place only if the called function is in the environment and the
+  call passes [call_test] and [stack_test_call].
 
-  [Itailcall] instructions are similar, with one additional case.  If
+  [Itailcall] instructions are similar, with [tailcall_test] and
+  [stack_test_tail] as the tests, and with one additional case.  If
   the [Itailcall] occurs in the body of an inlined function, and
-  cannot be inlined itself, it must be turned into an [Icall]
+  is not inlined itself, it must be turned into an [Icall]
   instruction that branches to the return point of the inlined
   function.
 
@@ -374,8 +447,12 @@ Definition expand_instr (ctx: context) (pc: node) (i: instruction): mon unit :=
           set_instr (spc ctx pc)
                     (Icall sg (sros ctx ros) (sregs ctx args) (sreg ctx res) (spc ctx s))
       | Can_inline id f P Q =>
-          do n <- inline_function ctx id f Q args s res;
-          set_instr (spc ctx pc) (Inop n)
+          if call_test sg f && stack_test_call ctx f then
+            do n <- inline_function ctx id f Q args s res;
+            set_instr (spc ctx pc) (Inop n)
+          else
+            set_instr (spc ctx pc)
+                      (Icall sg (sros ctx ros) (sregs ctx args) (sreg ctx res) (spc ctx s))
       end
   | Itailcall sg ros args =>
       match can_inline ros with
@@ -389,8 +466,18 @@ Definition expand_instr (ctx: context) (pc: node) (i: instruction): mon unit :=
                         (Icall sg (sros ctx ros) (sregs ctx args) rreg rpc)
           end
       | Can_inline id f P Q =>
-          do n <- inline_tail_function ctx id f Q args;
-          set_instr (spc ctx pc) (Inop n)
+          if tailcall_test ctx sg f && stack_test_tail ctx f then
+            do n <- inline_tail_function ctx id f Q args;
+            set_instr (spc ctx pc) (Inop n)
+          else
+            match ctx.(retinfo) with
+            | None =>
+                set_instr (spc ctx pc)
+                          (Itailcall sg (sros ctx ros) (sregs ctx args))
+            | Some(rpc, rreg) =>
+                set_instr (spc ctx pc)
+                          (Icall sg (sros ctx ros) (sregs ctx args) rreg rpc)
+            end
       end
   | Ibuiltin ef args res s =>
       set_instr (spc ctx pc)
@@ -443,9 +530,12 @@ Local Open Scope string_scope.
 (** Inlining can increase the size of the function's stack block.  We must
   make sure that the new size does not exceed [Ptrofs.max_unsigned], otherwise
   address computations within the stack would overflow and produce incorrect
-  results. *)
+  results.  With the tests [stack_test_call] and [stack_test_tail], the
+  new size is the size of the stack block of [f] or is at most
+  [Ptrofs.max_signed], so the test below fails only if the stack block
+  of [f] itself reaches [Ptrofs.max_unsigned]. *)
 
-Definition transf_function (fenv: funenv) (f: function) : Errors.res function :=
+Definition build_function (fenv: funenv) (f: function) : Errors.res function :=
   let '(R ctx s _) := expand_function fenv f initstate in
   if zlt s.(st_stksize) Ptrofs.max_unsigned then
     OK (mkfunction f.(fn_sig)
@@ -455,6 +545,24 @@ Definition transf_function (fenv: funenv) (f: function) : Errors.res function :=
                    (spc ctx f.(fn_entrypoint)))
   else
     Error(msg "Inlining: stack too big").
+
+(** Inlining can also multiply the size of a function: each expanded
+  call adds a copy of the body of the function called.  The passes
+  that follow register allocation fail on a function that is too
+  large, and [RTLsize.wf_size] at the budget [RTLsize.size_budget] is
+  the bound on the size of a function that they need.  The function
+  built with the environment [fenv] is returned if it satisfies this
+  bound.  Otherwise the function is built again with the empty
+  environment, which expands no call: each instruction of [f] is then
+  copied at its own node, and the function built has the size of [f]. *)
+
+Definition transf_function (fenv: funenv) (f: function) : Errors.res function :=
+  match build_function fenv f with
+  | OK f' =>
+      if wf_size_dec size_budget f' then OK f'
+      else build_function (PTree.empty function) f
+  | Error e => Error e
+  end.
 
 Definition transf_fundef (fenv: funenv) (fd: fundef) : Errors.res fundef :=
   AST.transf_partial_fundef (transf_function fenv) fd.

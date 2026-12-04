@@ -401,6 +401,235 @@ Proof.
   + apply eagree_update; auto with na.
 Qed.
 
+(** * The analysis when the solver returns no result *)
+
+(** [na_all f] gives the need [All] to every register that occurs in
+  an instruction of [f] and keeps every memory location live.  It
+  satisfies the dataflow inequation of every node: the transfer
+  function at a node raises the need of no register other than those
+  of the instruction at this node, which have the need [All] already. *)
+
+Lemma NE_get_set_other:
+  forall r r' v ne, r <> r' -> NE.get r' (NE.set r v ne) = NE.get r' ne.
+Proof.
+  intros. rewrite NE.gsspec. apply peq_false; auto.
+Qed.
+
+Lemma add_need_all_other:
+  forall r r' ne, r <> r' -> NE.get r' (add_need_all r ne) = NE.get r' ne.
+Proof.
+  intros. apply NE_get_set_other; auto.
+Qed.
+
+Lemma add_needs_all_same:
+  forall rl r ne, In r rl -> NE.get r (add_needs_all rl ne) = All.
+Proof.
+  induction rl; simpl; intros.
+  contradiction.
+  unfold add_need_all. rewrite NE.gsspec. destruct (peq r a); auto.
+  apply IHrl. intuition congruence.
+Qed.
+
+Lemma add_needs_all_other:
+  forall rl r' ne, ~In r' rl -> NE.get r' (add_needs_all rl ne) = NE.get r' ne.
+Proof.
+  induction rl; simpl; intros; auto.
+  rewrite add_need_all_other by tauto. apply IHrl; tauto.
+Qed.
+
+Lemma ne_all_code:
+  forall f pc i r,
+  f.(fn_code)!pc = Some i -> In r (instr_regs i) -> NE.get r (ne_all f) = All.
+Proof.
+  intros until r; intros CODE IN. revert CODE. unfold ne_all.
+  apply PTree_Properties.fold_rec
+    with (P := fun m ne => m!pc = Some i -> NE.get r ne = All).
+- intros m m' ne EQ REC GET. apply REC. rewrite EQ; auto.
+- rewrite PTree.gempty; discriminate.
+- intros m ne k v NONE CODE REC GET.
+  destruct (in_dec peq r (instr_regs v)).
+  apply add_needs_all_same; auto.
+  rewrite add_needs_all_other by auto. apply REC.
+  rewrite PTree.gsspec in GET. destruct (peq pc k); auto. inv GET. contradiction.
+Qed.
+
+(** No register has a need of the form [I m] in [ne_all f].  With
+  [na_all f], the pass therefore replaces no operation and no load by
+  [Ointconst Int.zero]. *)
+
+Lemma ne_all_no_int:
+  forall f r m, nreg (ne_all f) r <> I m.
+Proof.
+  intros. unfold nreg, ne_all.
+  apply PTree_Properties.fold_rec
+    with (P := fun (c: PTree.t instruction) ne => NE.get r ne <> I m).
+- auto.
+- rewrite NE.get_bot. discriminate.
+- intros c ne k v NONE CODE REC.
+  destruct (in_dec peq r (instr_regs v)).
+  rewrite add_needs_all_same by auto. discriminate.
+  rewrite add_needs_all_other by auto. auto.
+Qed.
+
+Lemma add_need_other:
+  forall r nv r' ne, r <> r' -> NE.get r' (add_need r nv ne) = NE.get r' ne.
+Proof.
+  intros. apply NE_get_set_other; auto.
+Qed.
+
+Lemma add_needs_other:
+  forall rl nvl r' ne, ~In r' rl -> NE.get r' (add_needs rl nvl ne) = NE.get r' ne.
+Proof.
+  induction rl; destruct nvl; simpl; intros; auto.
+  rewrite add_need_all_other by tauto. apply add_needs_all_other; tauto.
+  rewrite add_need_other by tauto. apply IHrl; tauto.
+Qed.
+
+Lemma add_ros_need_all_other:
+  forall ros r' ne,
+  (forall r, ros = inl r -> r <> r') ->
+  NE.get r' (add_ros_need_all ros ne) = NE.get r' ne.
+Proof.
+  destruct ros; simpl; intros; auto. apply add_need_all_other; auto.
+Qed.
+
+Lemma add_opt_need_all_other:
+  forall o r' ne,
+  (forall r, o = Some r -> r <> r') ->
+  NE.get r' (add_opt_need_all o ne) = NE.get r' ne.
+Proof.
+  destruct o; simpl; intros; auto. apply add_need_all_other; auto.
+Qed.
+
+Lemma kill_other:
+  forall r r' ne, r <> r' -> NE.get r' (kill r ne) = NE.get r' ne.
+Proof.
+  intros. apply NE_get_set_other; auto.
+Qed.
+
+Lemma kill_builtin_res_other:
+  forall res r' ne,
+  (forall r, res = BR r -> r <> r') ->
+  NE.get r' (kill_builtin_res res ne) = NE.get r' ne.
+Proof.
+  destruct res; simpl; intros; auto. apply kill_other; auto.
+Qed.
+
+Lemma transfer_builtin_arg_other:
+  forall a nv na r',
+  ~In r' (params_of_builtin_arg a) ->
+  NE.get r' (fst (transfer_builtin_arg nv na a)) = NE.get r' (fst na).
+Proof.
+  induction a; intros nv [ne nm] r' NI; simpl in *; auto.
+- apply add_need_other. intuition auto.
+- rewrite IHa2. rewrite IHa1. auto.
+  red; intros; apply NI; apply in_or_app; auto.
+  red; intros; apply NI; apply in_or_app; auto.
+- rewrite IHa2. rewrite IHa1. auto.
+  red; intros; apply NI; apply in_or_app; auto.
+  red; intros; apply NI; apply in_or_app; auto.
+Qed.
+
+Lemma transfer_builtin_args_other:
+  forall al na r',
+  ~In r' (params_of_builtin_args al) ->
+  NE.get r' (fst (transfer_builtin_args na al)) = NE.get r' (fst na).
+Proof.
+  unfold transfer_builtin_args. induction al; simpl; intros; auto.
+  rewrite IHal. apply transfer_builtin_arg_other.
+  red; intros; apply H; apply in_or_app; auto.
+  red; intros; apply H; apply in_or_app; auto.
+Qed.
+
+Lemma transfer_builtin_other:
+  forall app ef args res ne nm r',
+  ~In r' (params_of_builtin_args args) ->
+  (forall r, res = BR r -> r <> r') ->
+  NE.get r' (fst (transfer_builtin app ef args res ne nm)) = NE.get r' ne.
+Proof.
+  intros until r'; intros NOTIN RES.
+  assert (KILL: NE.get r' (kill_builtin_res res ne) = NE.get r' ne)
+    by (apply kill_builtin_res_other; auto).
+  assert (ARGS: forall nm',
+            NE.get r' (fst (transfer_builtin_args (kill_builtin_res res ne, nm') args))
+            = NE.get r' ne).
+  { intros. rewrite transfer_builtin_args_other by auto. auto. }
+  functional induction (transfer_builtin app ef args res ne nm); auto;
+  simpl in NOTIN; rewrite ? in_app_iff in NOTIN;
+  rewrite ! transfer_builtin_arg_other by tauto; auto.
+Qed.
+
+Lemma transfer_other:
+  forall f dm approx pc i ne nm r',
+  f.(fn_code)!pc = Some i -> ~In r' (instr_regs i) ->
+  nge (NE.get r' ne) (NE.get r' (fst (transfer f dm approx pc (ne, nm)))).
+Proof.
+  intros until r'; intros CODE NOTIN.
+  unfold transfer. rewrite CODE. unfold instr_regs in NOTIN.
+  destruct i as [s | op args res s | chunk addr args dst s | chunk addr args src s
+                | sg ros args res s | sg ros args | ef args res s
+                | cond args s1 s2 | arg tbl | optarg];
+  simpl in NOTIN; simpl.
+- (* Inop *)
+  apply nge_refl.
+- (* Iop *)
+  destruct (is_dead (nreg ne res)). apply nge_refl.
+  destruct (is_int_zero (nreg ne res)); simpl.
+  rewrite kill_other by tauto. apply nge_refl.
+  rewrite add_needs_other by tauto. rewrite kill_other by tauto. apply nge_refl.
+- (* Iload *)
+  destruct (is_dead (nreg ne dst)). apply nge_refl.
+  destruct (is_int_zero (nreg ne dst)); simpl.
+  rewrite kill_other by tauto. apply nge_refl.
+  rewrite add_needs_all_other by tauto. rewrite kill_other by tauto. apply nge_refl.
+- (* Istore *)
+  destruct (nmem_contains nm (aaddressing approx!!pc addr args) (size_chunk chunk)); simpl.
+  rewrite add_needs_all_other by tauto. rewrite add_need_other by tauto. apply nge_refl.
+  apply nge_refl.
+- (* Icall *)
+  assert (CALL: NE.get r' (add_needs_all args (add_ros_need_all ros (kill res ne)))
+                = NE.get r' ne).
+  { rewrite add_needs_all_other by (destruct ros; simpl in NOTIN; tauto).
+    rewrite add_ros_need_all_other by (intros; subst ros; simpl in NOTIN; tauto).
+    apply kill_other; tauto. }
+  destruct (is_known_runtime_function dm ros).
+  destruct (is_dead (nreg ne res)). apply nge_refl.
+  simpl. rewrite CALL. apply nge_refl.
+  simpl. rewrite CALL. apply nge_refl.
+- (* Itailcall *)
+  rewrite add_needs_all_other by (destruct ros; simpl in NOTIN; tauto).
+  rewrite add_ros_need_all_other by (intros; subst ros; simpl in NOTIN; tauto).
+  rewrite NE.get_bot. constructor.
+- (* Ibuiltin *)
+  rewrite transfer_builtin_other. apply nge_refl.
+  destruct res; simpl in NOTIN; tauto.
+  intros; subst res; simpl in NOTIN; tauto.
+- (* Icond *)
+  destruct (peq s1 s2). apply nge_refl.
+  simpl. rewrite add_needs_other by tauto. apply nge_refl.
+- (* Ijumptable *)
+  rewrite add_need_all_other by tauto. apply nge_refl.
+- (* Ireturn *)
+  rewrite add_opt_need_all_other by (intros; subst optarg; simpl in NOTIN; tauto).
+  apply nge_refl.
+Qed.
+
+Lemma na_all_solution:
+  forall f dm approx pc,
+  NA.ge (na_all f) (transfer f dm approx pc (na_all f)).
+Proof.
+  intros. split.
+- intros r. change (fst (na_all f)) with (ne_all f).
+  destruct (f.(fn_code)!pc) as [i|] eqn:CODE.
+  + destruct (in_dec peq r (instr_regs i)) as [IN | NOTIN].
+    * rewrite (ne_all_code f pc i r CODE IN). constructor.
+    * change (na_all f) with (ne_all f, nmem_all). eapply transfer_other; eauto.
+  + unfold transfer. rewrite CODE.
+    change (fst (let (ne, nm) := na_all f in NA.bot)) with NE.bot.
+    rewrite NE.get_bot. constructor.
+- intros. change (snd (na_all f)) with nmem_all. apply nlive_all.
+Qed.
+
 (** * Basic properties of the translation *)
 
 Section PRESERVATION.
@@ -438,31 +667,28 @@ Lemma sig_function_translated:
   transf_fundef dm rm f = OK tf ->
   funsig tf = funsig f.
 Proof.
-  intros; destruct f; monadInv H.
-  unfold transf_function in EQ.
-  destruct analyze; inv EQ; auto.
-  auto.
+  intros; destruct f; monadInv H; auto.
 Qed.
 
 Lemma stacksize_translated:
   forall dm rm f tf,
   transf_function dm rm f = OK tf -> tf.(fn_stacksize) = f.(fn_stacksize).
 Proof.
-  unfold transf_function; intros. destruct analyze; inv H; auto.
+  unfold transf_function; intros. inv H; auto.
 Qed.
 
 Definition vanalyze (cu: program) (f: function) :=
   ValueAnalysis.analyze (romem_for cu) f.
 
 Lemma transf_function_at:
-  forall cu f tf an pc instr,
+  forall cu f tf pc instr,
   transf_function (prog_defmap cu) (romem_for cu) f = OK tf ->
-  analyze f (prog_defmap cu) (vanalyze cu f) = Some an ->
   f.(fn_code)!pc = Some instr ->
-  tf.(fn_code)!pc = Some(transf_instr (prog_defmap cu) (vanalyze cu f) an pc instr).
+  tf.(fn_code)!pc = Some(transf_instr (prog_defmap cu) (vanalyze cu f)
+                                      (analyze f (prog_defmap cu) (vanalyze cu f)) pc instr).
 Proof.
-  intros. unfold transf_function in H. unfold vanalyze in H0. rewrite H0 in H. inv H; simpl.
-  rewrite PTree.gmap. rewrite H1; auto.
+  intros. unfold transf_function in H. inv H; simpl.
+  rewrite PTree.gmap. rewrite H0; auto.
 Qed.
 
 Lemma is_dead_sound_1:
@@ -507,26 +733,30 @@ Qed.
 
 Inductive match_stackframes: stackframe -> stackframe -> Prop :=
   | match_stackframes_intro:
-      forall res f sp pc e tf te cu an
+      forall res f sp pc e tf te cu
         (LINK: linkorder cu prog)
         (FUN: transf_function (prog_defmap cu) (romem_for cu) f = OK tf)
-        (ANL: analyze f (prog_defmap cu) (vanalyze cu f) = Some an)
         (RES: forall v tv,
               Val.lessdef v tv ->
               eagree (e#res <- v) (te#res<- tv)
-                     (fst (transfer f (prog_defmap cu) (vanalyze cu f) pc an!!pc))),
+                     (fst (transfer f (prog_defmap cu) (vanalyze cu f) pc
+                                    (analyze f (prog_defmap cu) (vanalyze cu f))!!pc))),
       match_stackframes (Stackframe res f (Vptr sp Ptrofs.zero) pc e)
                         (Stackframe res tf (Vptr sp Ptrofs.zero) pc te).
 
 Inductive match_states: state -> state -> Prop :=
   | match_regular_states:
-      forall s f sp pc e m ts tf te tm cu an
+      forall s f sp pc e m ts tf te tm cu
         (STACKS: list_forall2 match_stackframes s ts)
         (LINK: linkorder cu prog)
         (FUN: transf_function (prog_defmap cu) (romem_for cu) f = OK tf)
-        (ANL: analyze f (prog_defmap cu) (vanalyze cu f) = Some an)
-        (ENV: eagree e te (fst (transfer f (prog_defmap cu) (vanalyze cu f) pc an!!pc)))
-        (MEM: magree m tm (nlive ge sp (snd (transfer f (prog_defmap cu) (vanalyze cu f) pc an!!pc)))),
+        (ENV: eagree e te
+                (fst (transfer f (prog_defmap cu) (vanalyze cu f) pc
+                               (analyze f (prog_defmap cu) (vanalyze cu f))!!pc)))
+        (MEM: magree m tm
+                (nlive ge sp
+                   (snd (transfer f (prog_defmap cu) (vanalyze cu f) pc
+                                  (analyze f (prog_defmap cu) (vanalyze cu f))!!pc)))),
       match_states (State s f (Vptr sp Ptrofs.zero) pc e m)
                    (State ts tf (Vptr sp Ptrofs.zero) pc te tm)
   | match_call_states:
@@ -549,31 +779,35 @@ Inductive match_states: state -> state -> Prop :=
 (** [match_states] and CFG successors *)
 
 Lemma analyze_successors:
-  forall cu f an pc instr pc',
-  analyze f (prog_defmap cu) (vanalyze cu f) = Some an ->
+  forall cu f pc instr pc',
   f.(fn_code)!pc = Some instr ->
   In pc' (successors_instr instr) ->
-  NA.ge an!!pc (transfer f (prog_defmap cu) (vanalyze cu f) pc' an!!pc').
+  NA.ge (analyze f (prog_defmap cu) (vanalyze cu f))!!pc
+        (transfer f (prog_defmap cu) (vanalyze cu f) pc'
+                  (analyze f (prog_defmap cu) (vanalyze cu f))!!pc').
 Proof.
-  intros. eapply DS.fixpoint_solution; eauto.
-  intros. unfold transfer; rewrite H2. destruct a. apply DS.L.eq_refl.
+  intros. unfold analyze.
+  destruct (DS.fixpoint (fn_code f) successors_instr (transfer f (prog_defmap cu) (vanalyze cu f)))
+    as [an|] eqn:FIX.
+- eapply DS.fixpoint_solution; eauto.
+  intros. unfold transfer; rewrite H1. destruct a. apply DS.L.eq_refl.
+- rewrite ! PMap.gi. apply na_all_solution.
 Qed.
 
 Lemma match_succ_states:
-  forall s f sp pc e m ts tf te tm an pc' cu instr ne nm
+  forall s f sp pc e m ts tf te tm pc' cu instr ne nm
     (LINK: linkorder cu prog)
     (STACKS: list_forall2 match_stackframes s ts)
     (FUN: transf_function (prog_defmap cu) (romem_for cu) f = OK tf)
-    (ANL: analyze f (prog_defmap cu) (vanalyze cu f) = Some an)
     (INSTR: f.(fn_code)!pc = Some instr)
     (SUCC: In pc' (successors_instr instr))
-    (ANPC: an!!pc = (ne, nm))
+    (ANPC: (analyze f (prog_defmap cu) (vanalyze cu f))!!pc = (ne, nm))
     (ENV: eagree e te ne)
     (MEM: magree m tm (nlive ge sp nm)),
   match_states (State s f (Vptr sp Ptrofs.zero) pc' e m)
                (State ts tf (Vptr sp Ptrofs.zero) pc' te tm).
 Proof.
-  intros. exploit analyze_successors; eauto. rewrite ANPC; simpl. intros [A B].
+  intros. exploit (analyze_successors cu f pc instr pc'); eauto. rewrite ANPC; simpl. intros [A B].
   econstructor; eauto.
   eapply eagree_ge; eauto.
   eapply magree_monotone; eauto.
@@ -782,18 +1016,17 @@ Proof.
 Ltac TransfInstr :=
   match goal with
   | [INSTR: (fn_code _)!_ = Some _,
-     FUN: transf_function _ _ _ = OK _,
-     ANL: analyze _ _ _ = Some _ |- _ ] =>
-       generalize (transf_function_at _ _ _ _ _ _ FUN ANL INSTR);
+     FUN: transf_function _ _ _ = OK _ |- _ ] =>
+       generalize (transf_function_at _ _ _ _ _ FUN INSTR);
        let TI := fresh "TI" in
        intro TI; unfold transf_instr in TI
   end.
 
 Ltac UseTransfer :=
   match goal with
-  | [INSTR: (fn_code _)!?pc = Some _,
-     ANL: analyze _ _ _ = Some ?an |- _ ] =>
-       destruct (an!!pc) as [ne nm] eqn:ANPC;
+  | [INSTR: (fn_code ?f)!?pc = Some _,
+     FUN: transf_function (prog_defmap ?cu) (romem_for ?cu) ?f = OK _ |- _ ] =>
+       destruct ((analyze f (prog_defmap cu) (vanalyze cu f))!!pc) as [ne nm] eqn:ANPC;
        unfold transfer in *;
        rewrite INSTR in *;
        simpl in *
@@ -965,7 +1198,7 @@ Ltac UseTransfer :=
   eapply match_call_states with (cu := cu'); eauto.
   constructor; auto. eapply match_stackframes_intro with (cu := cu); eauto.
   intros.
-  edestruct analyze_successors; eauto. simpl; eauto.
+  edestruct (analyze_successors cu f pc); eauto. simpl; eauto.
   eapply eagree_ge; eauto. rewrite ANPC. simpl.
   apply eagree_update; eauto with na.
   eauto 2 with na.
@@ -1209,8 +1442,7 @@ Ltac UseTransfer :=
   eapply magree_extends; eauto. apply nlive_all.
 
 - (* internal function *)
-  monadInv FUN. generalize EQ. unfold transf_function. fold (vanalyze cu f). intros EQ'.
-  destruct analyze as [an|] eqn:AN; inv EQ'.
+  monadInv FUN.
   exploit Mem.alloc_extends; eauto. apply Z.le_refl. apply Z.le_refl.
   intros (tm' & A & B).
   left; econstructor; split.

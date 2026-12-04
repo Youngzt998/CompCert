@@ -187,8 +187,10 @@ let validate_ais_annot env loc txt args =
       | Str.Delim "%%"
       | Str.Delim "\007" -> ()
       | Str.Delim s ->
-        let n = int_of_string (String.sub s 2 (String.length s - 2)) in
+        (* A number that is no machine integer is reported as an unknown
+           parameter, as is a number outside the list of arguments. *)
         try
+          let n = int_of_string (String.sub s 2 (String.length s - 2)) in
           let arg = List.nth args (n-1) in
           Array.set used_params (n-1) true;
           if Cutil.is_float_type env arg.C.etyp then

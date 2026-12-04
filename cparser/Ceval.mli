@@ -19,3 +19,4 @@ val constant_expr : Env.t -> C.typ -> C.exp -> C.constant option
 val normalize_int : int64 -> C.ikind -> int64
 val is_constant_init: Env.t -> C.init -> bool
 val is_constant_expr: Env.t -> C.exp -> bool
+val is_null_pointer_constant: Env.t -> C.exp -> bool
