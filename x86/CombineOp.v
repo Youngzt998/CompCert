@@ -16,6 +16,7 @@
 Require Import Coqlib.
 Require Import AST Integers.
 Require Import Op CSEdomain.
+Require SelectOp.
 
 Definition valnum := positive.
 
@@ -103,6 +104,12 @@ Function combine_addr_64 (addr: addressing) (args: list valnum) : option(address
 Definition combine_addr (addr: addressing) (args: list valnum) : option(addressing * list valnum) :=
   if Archi.ptr64 then combine_addr_64 addr args else combine_addr_32 addr args.
 
+(** [Asmgen.mk_sel] has no instruction sequence for a select on a
+  condition for which [SelectOp.select_swap] is true, and
+  [SelectOp.select] builds no such select: it negates the condition
+  and exchanges the two arms.  The [Osel] case below does the same
+  with a combined condition of this kind. *)
+
 Function combine_op (op: operation) (args: list valnum) : option(operation * list valnum) :=
   match op, args with
   | Olea addr, _ =>
@@ -160,7 +167,10 @@ Function combine_op (op: operation) (args: list valnum) : option(operation * lis
       | None =>
           if eq_valnum x y then Some (Omove, x :: nil) else
           match combine_cond cond args with
-          | Some (cond', args') => Some (Osel cond' ty, x :: y :: args')
+          | Some (cond', args') =>
+              if SelectOp.select_swap cond'
+              then Some (Osel (negate_condition cond') ty, y :: x :: args')
+              else Some (Osel cond' ty, x :: y :: args')
           | None => None
           end
       end

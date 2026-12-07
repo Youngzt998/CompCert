@@ -429,26 +429,28 @@ Proof.
   (* alignof *)
   auto.
   (* seqand *)
-  destruct (bool_val x (typeof r1) Mem.empty) as [b|] eqn:E; inv EQ2.
+  destruct (bool_val x (typeof r1) Mem.empty) as [b|] eqn:E; try discriminate.
   exploit bool_val_match. eexact E. eauto. instantiate (1 := m). intros E'.
   assert (b = true) by congruence. subst b.
-  eapply sem_cast_match; eauto.
-  destruct (bool_val x (typeof r1) Mem.empty) as [b|] eqn:E; inv EQ2.
-  exploit bool_val_match. eexact E. eauto. instantiate (1 := m). intros E'.
-  assert (b = false) by congruence. subst b. inv H2. auto.
-  (* seqor *)
-  destruct (bool_val x (typeof r1) Mem.empty) as [b|] eqn:E; inv EQ2.
+  monadInv EQ0. eapply sem_cast_match; eauto.
+  destruct (bool_val x (typeof r1) Mem.empty) as [b|] eqn:E; try discriminate.
   exploit bool_val_match. eexact E. eauto. instantiate (1 := m). intros E'.
   assert (b = false) by congruence. subst b.
-  eapply sem_cast_match; eauto.
-  destruct (bool_val x (typeof r1) Mem.empty) as [b|] eqn:E; inv EQ2.
+  monadInv EQ0. auto.
+  (* seqor *)
+  destruct (bool_val x (typeof r1) Mem.empty) as [b|] eqn:E; try discriminate.
   exploit bool_val_match. eexact E. eauto. instantiate (1 := m). intros E'.
-  assert (b = true) by congruence. subst b. inv H2. auto.
+  assert (b = false) by congruence. subst b.
+  monadInv EQ0. eapply sem_cast_match; eauto.
+  destruct (bool_val x (typeof r1) Mem.empty) as [b|] eqn:E; try discriminate.
+  exploit bool_val_match. eexact E. eauto. instantiate (1 := m). intros E'.
+  assert (b = true) by congruence. subst b.
+  monadInv EQ0. auto.
   (* conditional *)
-  destruct (bool_val x (typeof r1) Mem.empty) as [b'|] eqn:E; inv EQ3.
+  destruct (bool_val x (typeof r1) Mem.empty) as [b'|] eqn:E; try discriminate.
   exploit bool_val_match. eexact E. eauto. instantiate (1 := m). intros E'.
   assert (b' = b) by congruence. subst b'.
-  destruct b; eapply sem_cast_match; eauto.
+  destruct b; monadInv EQ0; eapply sem_cast_match; eauto.
   (* comma *)
   auto.
   (* paren *)
@@ -478,12 +480,30 @@ Proof.
   apply (add_offset_match _ _ _ _ MV).
 Qed.
 
+Lemma is_simple_sound:
+  forall a, is_simple a = true -> simple a.
+Proof.
+  induction a; simpl; intros; InvBooleans; auto; discriminate.
+Qed.
+
+Lemma not_evaluated_simple:
+  forall a x, not_evaluated a = OK x -> simple a.
+Proof.
+  unfold not_evaluated; intros. apply is_simple_sound.
+  destruct (is_simple a); auto; discriminate.
+Qed.
+
 Lemma constval_simple:
   forall a v, constval ge a = OK v -> simple a.
 Proof.
   induction a; simpl; intros vx CV; try (monadInv CV); eauto.
-  destruct (access_mode ty); discriminate || eauto.
-  intuition eauto.
+- destruct (access_mode ty); discriminate || eauto.
+- destruct (bool_val x (typeof a1) Mem.empty) as [[]|]; monadInv EQ0;
+  eauto using not_evaluated_simple.
+- destruct (bool_val x (typeof a1) Mem.empty) as [[]|]; monadInv EQ0;
+  eauto using not_evaluated_simple.
+- destruct (bool_val x (typeof a1) Mem.empty) as [[]|]; monadInv EQ0;
+  intuition eauto using not_evaluated_simple.
 Qed.
 
 (** Soundness of [constval] with respect to the reduction semantics. *)

@@ -1185,8 +1185,15 @@ Lemma transl_function_spec:
   transl_function ce f = OK tf ->
   tr_function f tf.
 Proof.
-  unfold transl_function; intros.
-  destruct (transl_stmt ce (Csyntax.fn_body f) (initial_generator tt)) eqn:T; inv H.
+  unfold transl_function; intros. cbv zeta in H.
+  destruct (transl_stmt ce (Csyntax.fn_body f) (initial_generator tt))
+    as [msg | tbody g i] eqn:T; try discriminate.
+  destruct (temps_fresh (initial_generator tt) g (Csyntax.fn_params f ++ Csyntax.fn_vars f)).
+- (* the translation from [initial_generator tt] *)
+  inv H. constructor; auto. simpl. eapply transl_stmt_meets_spec; eauto.
+- (* the translation from [first_temp f] *)
+  destruct (transl_stmt ce (Csyntax.fn_body f) (mkgenerator (first_temp f) nil))
+    as [msg' | tbody' g' i'] eqn:T'; inv H.
   constructor; auto. simpl. eapply transl_stmt_meets_spec; eauto.
 Qed.
 

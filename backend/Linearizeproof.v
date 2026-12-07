@@ -186,6 +186,62 @@ Proof.
   apply PTree.elements_correct. eauto.
 Qed.
 
+(** The enumeration computed in Coq satisfies both conditions.
+  [marked_nodes f reach] contains every node that has a block in [f]
+  and that [reach] marks. *)
+
+Lemma marked_nodes_complete:
+  forall f reach pc b,
+  f.(LTL.fn_code)!pc = Some b -> reach!!pc = true ->
+  Nodeset.In pc (marked_nodes f reach).
+Proof.
+  intros f reach. unfold marked_nodes.
+  apply PTree_Properties.fold_rec with
+    (P := fun (c: LTL.code) (s: Nodeset.t) =>
+            forall pc b, c!pc = Some b -> reach!!pc = true -> Nodeset.In pc s).
+- intros m m' s EXT IH pc b. rewrite <- EXT. apply IH.
+- intros pc b. rewrite PTree.gempty. discriminate.
+- intros m s k v _ _ IH pc b. rewrite PTree.gsspec.
+  destruct (peq pc k); intros CODE REACH.
+  + subst k. rewrite REACH. apply Nodeset.add_1. reflexivity.
+  + destruct (reach!!k); [apply Nodeset.add_2 | idtac]; eauto.
+Qed.
+
+(** [enumerate_fallback f reach] is the list of the elements of this
+  set in decreasing order: [Nodeset.elements] lists them in increasing
+  order. *)
+
+Lemma enumerate_fallback_eq:
+  forall f reach,
+  enumerate_fallback f reach = rev (Nodeset.elements (marked_nodes f reach)).
+Proof.
+  intros. unfold enumerate_fallback. rewrite Nodeset.fold_1.
+  assert (REC: forall (l acc: list node),
+            fold_left (fun a e => e :: a) l acc = rev l ++ acc).
+  { induction l; simpl; intros. auto. rewrite IHl, <- app_assoc. auto. }
+  rewrite REC. apply app_nil_r.
+Qed.
+
+Lemma enumerate_fallback_complete:
+  forall f reach pc b,
+  f.(LTL.fn_code)!pc = Some b -> reach!!pc = true ->
+  In pc (enumerate_fallback f reach).
+Proof.
+  intros. rewrite enumerate_fallback_eq, <- in_rev.
+  exploit marked_nodes_complete; eauto. intros IN.
+  apply Nodeset.elements_1 in IN. rewrite InA_alt in IN.
+  destruct IN as (pc' & EQ & IN). rewrite EQ. auto.
+Qed.
+
+Lemma enumerate_fallback_norepet:
+  forall f reach, list_norepet (enumerate_fallback f reach).
+Proof.
+  intros. rewrite enumerate_fallback_eq. apply list_norepet_rev.
+  generalize (Nodeset.elements_3w (marked_nodes f reach)).
+  induction 1 as [ | pc l NOTIN NODUP IH]; constructor; auto.
+  red; intros IN. elim NOTIN. rewrite InA_alt. exists pc; auto.
+Qed.
+
 Lemma enumerate_complete:
   forall f enum pc i,
   enumerate f = OK enum ->
@@ -195,11 +251,14 @@ Lemma enumerate_complete:
 Proof.
   intros until i. unfold enumerate.
   set (reach := reachable f).
-  intros. monadInv H.
-  generalize EQ0; clear EQ0. caseEq (check_reachable f reach x); intros; inv EQ0.
-  exploit check_reachable_correct; eauto. intro.
-  exploit nodeset_of_list_correct; eauto. intros [A [B C]].
-  rewrite B in H2. destruct H2. elim (Nodeset.empty_1 H2). auto.
+  destruct (nodeset_of_list (enumerate_aux f reach) Nodeset.empty) as [s|] eqn:NS;
+  intros EN CODE REACH.
+- destruct (check_reachable f reach s) eqn:CR; inv EN.
+  + exploit check_reachable_correct; eauto. intro IN.
+    exploit nodeset_of_list_correct; eauto. intros [A [B C]].
+    rewrite B in IN. destruct IN as [IN | IN]. elim (Nodeset.empty_1 IN). auto.
+  + eapply enumerate_fallback_complete; eauto.
+- inv EN. eapply enumerate_fallback_complete; eauto.
 Qed.
 
 Lemma enumerate_norepet:
@@ -209,9 +268,12 @@ Lemma enumerate_norepet:
 Proof.
   intros until enum. unfold enumerate.
   set (reach := reachable f).
-  intros. monadInv H.
-  generalize EQ0; clear EQ0. caseEq (check_reachable f reach x); intros; inv EQ0.
-  exploit nodeset_of_list_correct; eauto. intros [A [B C]]. auto.
+  destruct (nodeset_of_list (enumerate_aux f reach) Nodeset.empty) as [s|] eqn:NS;
+  intros EN.
+- destruct (check_reachable f reach s); inv EN.
+  + exploit nodeset_of_list_correct; eauto. intros [A [B C]]. auto.
+  + apply enumerate_fallback_norepet.
+- inv EN. apply enumerate_fallback_norepet.
 Qed.
 
 (** * Properties related to labels *)

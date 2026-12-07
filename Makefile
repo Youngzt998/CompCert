@@ -159,10 +159,11 @@ BACKEND=\
   Cminor.v Cminortyping.v Op.v CminorSel.v \
   SelectOp.v SelectDiv.v SplitLong.v SelectLong.v Selection.v \
   SelectOpproof.v SelectDivproof.v SplitLongproof.v \
-  SelectLongproof.v Selectionproof.v \
+  SelectLongproof.v SelectSwitchproof.v Selectionproof.v \
   Registers.v RTL.v \
   RTLgen.v RTLgenspec.v RTLgenproof.v \
   Tailcall.v Tailcallproof.v \
+  RTLsize.v \
   Inlining.v Inliningspec.v Inliningproof.v \
   Renumber.v Renumberproof.v \
   RTLtyping.v \
@@ -220,7 +221,53 @@ endif
 
 # All source files
 
-FILES=$(VLIB) $(COMMON) $(BACKEND) $(CFRONTEND) $(DRIVER) $(FLOCQ) \
+# Completeness of the passes (specification; x86, 64 bits only)
+
+ifeq ($(ARCH)-$(BITSIZE),x86-64)
+COMPLETENESS=Completeness.v \
+  Asmgencomplete.v Stackingcomplete.v Debugvarcomplete.v CleanupLabelscomplete.v \
+  Linearizecomplete.v Tunnelingcomplete.v Allocationcomplete.v \
+  Tailcallcomplete.v Inliningcomplete.v Renumbercomplete.v Constpropcomplete.v \
+  CSEcomplete.v Deadcodecomplete.v Unusedglobcomplete.v \
+  RTLlimits.v RTLlimitscomplete.v \
+  RTLgencomplete.v Selectioncomplete.v \
+  Cminorgencomplete.v Cshmgencomplete.v SimplLocalscomplete.v SimplExprcomplete.v \
+  Csizecomplete.v \
+  Cwfcheck.v LTLwfcheck.v Compilercomplete.v
+# Proofs of completeness: the files <Name>complete_<part>.v and <Name>completeproof.v.
+# Proofs of soundness of a checker: the files <Name>sound_<part>.v and <Name>soundproof.v
+COMPLETENESS+=$(sort $(notdir $(wildcard \
+  common/Completeness_*.v common/Completenessproof.v \
+  $(foreach d,cfrontend backend x86 driver,$(d)/*complete_*.v $(d)/*completeproof.v \
+                                           $(d)/*sound_*.v $(d)/*soundproof.v))))
+else
+COMPLETENESS=
+endif
+
+# The checkers of CompCert C programs that the target provides to the
+# driver (in $(ARCH)_$(BITSIZE)/ or $(ARCH)/): for x86, 64 bits, the
+# checker of the well-formedness predicate joined with the limits of
+# the back end and the checker of the size clause; none for the other
+# targets
+
+WFCHECK=Cwfchecktarget.v
+
+# The parts of the pass Allocation that the target provides (in
+# $(ARCH)_$(BITSIZE)/ or $(ARCH)/): for x86, 64 bits, the check of the
+# well-formedness of LTL (LTLwfcheck.v) and the register allocation
+# that keeps every pseudo-register in a stack slot (Spillalloc.v);
+# none for the other targets
+
+ALLOCTARGET=Allocationtarget.v
+
+ifeq ($(ARCH)-$(BITSIZE),x86-64)
+ALLOCFILES=Spillalloc.v
+else
+ALLOCFILES=
+endif
+
+FILES=$(VLIB) $(COMMON) $(BACKEND) $(CFRONTEND) $(DRIVER) $(COMPLETENESS) $(WFCHECK) \
+  $(ALLOCTARGET) $(ALLOCFILES) $(FLOCQ) \
   $(MENHIRLIB) $(PARSER) $(EXPORTLIB)
 
 # Generated source files

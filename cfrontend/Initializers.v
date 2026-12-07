@@ -35,6 +35,15 @@ If [a] is a r-value, the returned value denotes:
 
 If [a] is a l-value, the returned value denotes:
 - [Vptr id ofs]: global variable [id] plus byte offset [ofs]
+
+As in CompCert C's semantics, the second operand of [&&] is not
+evaluated if the first operand is false, the second operand of [||] is
+not evaluated if the first operand is true, and a conditional
+expression evaluates the one of its second and third operands that the
+first operand selects.  An operand that is not evaluated need not have
+a value: [2 || 1 / 0] evaluates to 1 (ISO C99 section 6.6,
+footnote 100).  It must be simple: it contains no assignment and no
+function call.
 *)
 
 Definition do_cast (v: val) (t1 t2: type) : res val :=
@@ -48,6 +57,41 @@ Definition lookup_composite (ce: composite_env) (id: ident) : res composite :=
   | Some co => OK co
   | None => Error (MSG "Undefined struct or union " :: CTX id :: nil)
   end.
+
+(** [is_simple a] is true if [a] contains no assignment and no function
+  call. *)
+
+Fixpoint is_simple (a: expr) : bool :=
+  match a with
+  | Eloc _ _ _ _ => true
+  | Evar _ _ => true
+  | Ederef r _ => is_simple r
+  | Efield l _ _ => is_simple l
+  | Eval _ _ => true
+  | Evalof l _ => is_simple l
+  | Eaddrof l _ => is_simple l
+  | Eunop _ r _ => is_simple r
+  | Ebinop _ r1 r2 _ => is_simple r1 && is_simple r2
+  | Ecast r _ => is_simple r
+  | Eseqand r1 r2 _ => is_simple r1 && is_simple r2
+  | Eseqor r1 r2 _ => is_simple r1 && is_simple r2
+  | Econdition r1 r2 r3 _ => is_simple r1 && is_simple r2 && is_simple r3
+  | Esizeof _ _ => true
+  | Ealignof _ _ => true
+  | Eassign _ _ _ => false
+  | Eassignop _ _ _ _ _ => false
+  | Epostincr _ _ _ => false
+  | Ecomma r1 r2 _ => is_simple r1 && is_simple r2
+  | Ecall _ _ _ => false
+  | Ebuiltin _ _ _ _ => false
+  | Eparen r _ _ => is_simple r
+  end.
+
+(** The check of an operand [a] that is not evaluated. *)
+
+Definition not_evaluated (a: expr) : res unit :=
+  if is_simple a then OK tt
+  else Error(msg "assignment or function call in an operand that is not evaluated").
 
 Fixpoint constval (ce: composite_env) (a: expr) : res val :=
   match a with
@@ -84,27 +128,31 @@ Fixpoint constval (ce: composite_env) (a: expr) : res val :=
       OK (Vptrofs (Ptrofs.repr (alignof ce ty1)))
   | Eseqand r1 r2 ty =>
       do v1 <- constval ce r1;
-      do v2 <- constval ce r2;
       match bool_val v1 (typeof r1) Mem.empty with
-      | Some true => do_cast v2 (typeof r2) type_bool
-      | Some false => OK (Vint Int.zero)
+      | Some true =>
+          do v2 <- constval ce r2; do_cast v2 (typeof r2) type_bool
+      | Some false =>
+          do x <- not_evaluated r2; OK (Vint Int.zero)
       | None => Error(msg "undefined && operation")
       end
   | Eseqor r1 r2 ty =>
       do v1 <- constval ce r1;
-      do v2 <- constval ce r2;
       match bool_val v1 (typeof r1) Mem.empty with
-      | Some false => do_cast v2 (typeof r2) type_bool
-      | Some true => OK (Vint Int.one)
+      | Some false =>
+          do v2 <- constval ce r2; do_cast v2 (typeof r2) type_bool
+      | Some true =>
+          do x <- not_evaluated r2; OK (Vint Int.one)
       | None => Error(msg "undefined || operation")
       end
   | Econdition r1 r2 r3 ty =>
       do v1 <- constval ce r1;
-      do v2 <- constval ce r2;
-      do v3 <- constval ce r3;
       match bool_val v1 (typeof r1) Mem.empty with
-      | Some true => do_cast v2 (typeof r2) ty
-      | Some false => do_cast v3 (typeof r3) ty
+      | Some true =>
+          do x <- not_evaluated r3;
+          do v2 <- constval ce r2; do_cast v2 (typeof r2) ty
+      | Some false =>
+          do x <- not_evaluated r2;
+          do v3 <- constval ce r3; do_cast v3 (typeof r3) ty
       | None => Error(msg "condition is undefined")
       end
   | Ecomma r1 r2 ty =>
