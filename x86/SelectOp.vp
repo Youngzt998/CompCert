@@ -548,7 +548,18 @@ Nondetfunction addressing (chunk: memory_chunk) (e: expr) :=
 
 (** ** Arguments of builtins *)
 
+(** The argument of a builtin for the address that the addressing mode
+  [addr] computes from the expressions [el].  It is the sum of an
+  expression and of a constant ([BA_addptr]), the address of a symbol
+  ([BA_addrglobal]) or a stack address ([BA_addrstack]) only if [addr]
+  is valid ([Op.addressing_valid]): the expansion of builtins writes
+  the constant of these three forms as the displacement of a memory
+  operand, and [Asmgen] leaves the displacement of a valid addressing
+  mode in its memory operand.  In every other case the argument is
+  the operation that computes the address. *)
+
 Nondetfunction builtin_arg_addr (addr: Op.addressing) (el: exprlist) :=
+  if negb (addressing_valid addr) then BA (Eop (Olea_ptr addr) el) else
   match addr, el with
   | Aindexed n, e1 ::: Enil =>
       BA_addptr (BA e1) (if Archi.ptr64 then BA_long (Int64.repr n) else BA_int (Int.repr n))

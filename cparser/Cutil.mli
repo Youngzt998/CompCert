@@ -117,6 +117,10 @@ val combine_types : attr_handling -> Env.t -> typ -> typ -> typ option
      with the same meaning as for [compatible_types].
      When two sets of attributes are compatible, the result of
      [combine_types] carries the union of these two sets of attributes. *)
+val complete_array_sizes : Env.t -> typ -> typ -> typ
+  (* [complete_array_sizes env t1 t2] is the type [t1] where each array
+     type of unknown size takes the size of the array type that [t2] has
+     at the same position, if that array type has a size. *)
 val equal_types : Env.t -> typ -> typ -> bool
    (* Check that the two given types are equal up to typedef use *)
 

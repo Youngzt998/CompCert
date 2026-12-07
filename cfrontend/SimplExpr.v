@@ -68,6 +68,16 @@ Parameter first_unused_ident: unit -> ident.
 Definition initial_generator (x: unit) : generator :=
   mkgenerator (first_unused_ident x) nil.
 
+(** An identifier above the name of every parameter and of every local
+    variable of a function: the identifier that [first_unused_ident]
+    gives, raised above these names.  When the given identifier is
+    already above them, it is kept. *)
+
+Definition first_temp (f: Csyntax.function) : ident :=
+  fold_left (fun (n: ident) (v: ident * type) => Pos.max n (Pos.succ (fst v)))
+            (f.(Csyntax.fn_params) ++ f.(Csyntax.fn_vars))
+            (first_unused_ident tt).
+
 Definition gensym (ty: type): mon ident :=
   fun (g: generator) =>
     Res (gen_next g)
@@ -605,18 +615,48 @@ with transl_lblstmt (ls: Csyntax.labeled_statements) : mon labeled_statements :=
 
 (** Translation of a function *)
 
+(** The temporaries that a translation generates are the identifiers
+    from [gen_next] of the generator it starts from, included, to
+    [gen_next] of the generator it returns, excluded.
+    [temps_fresh g g' l] tests that no variable of the list [l] has one
+    of these identifiers as its name. *)
+
+Definition temps_fresh (g g': generator) (l: list (ident * type)) : bool :=
+  forallb (fun v => Pos.ltb (fst v) (gen_next g) || Pos.leb (gen_next g') (fst v)) l.
+
+(** The body is translated from [initial_generator tt].  If no parameter
+    and no local variable of the function is among the temporaries of
+    this translation, it is the result.  Otherwise the body is
+    translated again from [first_temp f], so that every temporary is
+    above the parameters and the local variables. *)
+
 Definition transl_function (f: Csyntax.function) : res function :=
-  match transl_stmt f.(Csyntax.fn_body) (initial_generator tt) with
+  let g0 := initial_generator tt in
+  match transl_stmt f.(Csyntax.fn_body) g0 with
   | Err msg =>
       Error msg
   | Res tbody g i =>
-      OK (mkfunction
+      if temps_fresh g0 g (f.(Csyntax.fn_params) ++ f.(Csyntax.fn_vars)) then
+        OK (mkfunction
               f.(Csyntax.fn_return)
               f.(Csyntax.fn_callconv)
               f.(Csyntax.fn_params)
               f.(Csyntax.fn_vars)
               g.(gen_trail)
               tbody)
+      else
+        match transl_stmt f.(Csyntax.fn_body) (mkgenerator (first_temp f) nil) with
+        | Err msg =>
+            Error msg
+        | Res tbody' g' i' =>
+            OK (mkfunction
+                  f.(Csyntax.fn_return)
+                  f.(Csyntax.fn_callconv)
+                  f.(Csyntax.fn_params)
+                  f.(Csyntax.fn_vars)
+                  g'.(gen_trail)
+                  tbody')
+        end
   end.
 
 Local Open Scope error_monad_scope.

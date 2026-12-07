@@ -24,6 +24,11 @@
        . If none, convert to LTL and exit.
        . If some, insert spill and reload instructions and try again
      End Repeat
+
+   The insertion of spill and reload instructions follows a strategy.
+   If the repetition does not end with the first strategy, it is
+   started again with a more conservative one; the last strategy
+   spills every variable, so that the repetition ends.
 *)
 
 open Printf
@@ -759,6 +764,18 @@ let addlist_tospill alloc vl ts =
 let addros_tospill alloc ros ts =
   match ros with Coq_inl v -> add_tospill alloc v ts | Coq_inr s -> ts
 
+(* The destination of a reload, the source of a spill and the temporaries
+   of a parallel move must be in registers: spilling them again would
+   not help.  They have infinite spill costs, yet the coloring assigns
+   a stack slot to one of them if it finds no register for it.
+   This is reported by the following exception, so that another
+   spilling strategy can be tried. *)
+
+exception Unspillable of var
+
+let must_be_reg alloc v =
+  if not (is_reg alloc v) then raise (Unspillable v)
+
 let tospill_instr alloc instr ts =
   match instr with
   | Xmove(src, dst) ->
@@ -766,19 +783,14 @@ let tospill_instr alloc instr ts =
       then ts
       else VSet.add src (VSet.add dst ts)
   | Xreload(src, dst) ->
-      if not (is_reg alloc dst) then begin
-        printf "Error: %a was spilled\n" PrintXTL.var dst;
-        assert false
-      end;
+      must_be_reg alloc dst;
       ts
   | Xspill(src, dst) ->
-      if not (is_reg alloc src) then begin
-        printf "Error: %a was spilled\n" PrintXTL.var src;
-        assert false
-      end;
+      must_be_reg alloc src;
       ts
   | Xparmove(srcs, dsts, itmp, ftmp) ->
-      assert (is_reg alloc itmp && is_reg alloc ftmp);
+      must_be_reg alloc itmp;
+      must_be_reg alloc ftmp;
       ts
   | Xop(op, args, res) ->
       addlist_tospill alloc args (add_tospill alloc res ts)
@@ -898,10 +910,22 @@ let rec save_res tospill eqs = function
    The goal is to limit the live range of unspillable temporaries.
    By setting [max_age] to zero, we can effectively deactivate
    the reuse strategy and fall back to a naive "reload at every use"
-   strategy. *)
+   strategy.  (With [max_age] equal to zero, a temporary can still be
+   reused by the instruction that follows; with a negative [max_age],
+   it is never reused by another instruction.) *)
 
 let max_age = ref 3
 let max_num_eqs = ref 3
+
+(* The callee of an indirect tail call must be in one of the few
+   registers that are neither callee-save nor used to pass arguments.
+   A temporary that is reused for such a callee is live from an earlier
+   instruction to the tail call, and several of these temporaries can
+   interfere and outnumber these registers.  By setting
+   [reuse_for_tailcall] to [false], the callee is reloaded into
+   a temporary of its own just before the tail call. *)
+
+let reuse_for_tailcall = ref true
 
 let rec trim count eqs =
   if count <= 0 then [] else
@@ -978,6 +1002,7 @@ let spill_instr tospill eqs instr =
   | Xcall(sg, Coq_inr id, args, res) ->
       ([instr], [])
   | Xtailcall(sg, Coq_inl v, args) ->
+      let eqs = if !reuse_for_tailcall then eqs else [] in
       let (v', c1, eqs1) = reload_var tospill eqs v in
       (c1 @ [Xtailcall(sg, Coq_inl v', args)], [])
   | Xtailcall(sg, Coq_inr id, args) ->
@@ -1015,10 +1040,77 @@ let spill_block tospill pc blk eqs =
   spill_block tospill pc blk eqs
 *)
 
-let spill_function f tospill round =
+(* The spilling strategies, from the one that gives the best code
+   to the one with which the allocation always ends.
+
+   - [Reuse_temporaries]: spill the variables that the coloring could
+     not put in registers, and reuse recent temporaries as described
+     above.
+   - [Own_temporary_for_tailcall]: likewise, except that the callee of
+     a tail call is reloaded into a temporary of its own.
+   - [Spill_everything]: spill every variable and reuse no temporary.
+     Every temporary is then live within the code of one instruction
+     only, where it interferes with the few other temporaries of
+     that instruction and with the registers that the instruction
+     fixes or destroys. *)
+
+type strategy =
+  | Reuse_temporaries
+  | Own_temporary_for_tailcall
+  | Spill_everything
+
+let name_of_strategy = function
+  | Reuse_temporaries -> "reuse of temporaries"
+  | Own_temporary_for_tailcall -> "own temporary for the callee of a tail call"
+  | Spill_everything -> "every variable spilled"
+
+let spill_function strategy f tospill round =
   max_num_eqs := 3;
-  max_age := (if round <= 10 then 3 else if round <= 20 then 1 else 0);
+  max_age :=
+    (match strategy with
+     | Spill_everything -> -1
+     | Reuse_temporaries | Own_temporary_for_tailcall ->
+         if round <= 10 then 3 else if round <= 20 then 1 else 0);
+  reuse_for_tailcall := (strategy = Reuse_temporaries);
   transform_basic_blocks (spill_block tospill) [] f
+
+(* The set of all variables of a function *)
+
+let variables_of_function f =
+  let add_var vs v =
+    match v with V _ -> VSet.add v vs | L _ -> vs in
+  let add_vars vs vl = List.fold_left add_var vs vl in
+  let add_ros vs ros =
+    match ros with Coq_inl v -> add_var vs v | Coq_inr id -> vs in
+  let add_instr vs = function
+    | Xmove(src, dst) | Xreload(src, dst) | Xspill(src, dst) ->
+        add_var (add_var vs src) dst
+    | Xparmove(srcs, dsts, itmp, ftmp) ->
+        add_vars (add_vars vs srcs) dsts
+    | Xop(op, args, res) ->
+        add_var (add_vars vs args) res
+    | Xload(chunk, addr, args, dst) ->
+        add_var (add_vars vs args) dst
+    | Xstore(chunk, addr, args, src) ->
+        add_var (add_vars vs args) src
+    | Xcall(sg, ros, args, res) ->
+        add_ros vs ros
+    | Xtailcall(sg, ros, args) ->
+        add_ros vs ros
+    | Xbuiltin(ef, args, res) ->
+        add_vars (add_vars vs (params_of_builtin_args args))
+                 (params_of_builtin_res res)
+    | Xbranch s ->
+        vs
+    | Xcond(cond, args, s1, s2) ->
+        add_vars vs args
+    | Xjumptable(arg, tbl) ->
+        add_var vs arg
+    | Xreturn optarg ->
+        vs in
+  PTree.fold1
+    (fun vs blk -> List.fold_left add_instr vs blk)
+    f.fn_code VSet.empty
 
 
 (***************** Generation of LTL from XTL ***********************)
@@ -1152,18 +1244,25 @@ let transl_function fn alloc =
 
 exception Timeout
 
-let rec first_round f liveness =
+(* Number of rounds of spilling after which a strategy is abandoned.
+   Every round that does not end the allocation spills at least one
+   variable more than the previous round, so the repetition would end
+   without a limit; the limit bounds the time spent on large functions. *)
+
+let max_rounds = 100
+
+let rec first_round strategy f liveness =
   let alloc = find_coloring f liveness in
   if !option_dalloctrace then begin
     fprintf !pp "-------------- After initial register allocation\n\n";
     PrintXTL.print_function !pp ~alloc: alloc ~live: liveness f
   end;
   let ts = tospill_function f alloc in
-  if VSet.is_empty ts then success f alloc else more_rounds f ts 1
+  if VSet.is_empty ts then success f alloc else more_rounds strategy f ts 1
 
-and more_rounds f ts count =
-  if count >= 40 then raise Timeout;
-  let f' = spill_function f ts count in
+and more_rounds strategy f ts count =
+  if count >= max_rounds then raise Timeout;
+  let f' = spill_function strategy f ts count in
   let liveness = liveness_analysis f' in
   let alloc = find_coloring f' liveness in
   if !option_dalloctrace then begin
@@ -1179,7 +1278,7 @@ and more_rounds f ts count =
       VSet.iter (fun v -> fprintf !pp "%a " PrintXTL.var v) ts';
       fprintf !pp "\n\n"
     end;
-    more_rounds f (VSet.union ts ts') (count + 1)
+    more_rounds strategy f (VSet.union ts ts') (count + 1)
   end
 
 and success f alloc =
@@ -1190,8 +1289,57 @@ and success f alloc =
   end;
   f'
 
+(* Allocation with a given spilling strategy.  Raise [Unspillable] if
+   the coloring spills a temporary that must be in a register, and
+   [Timeout] if there are too many rounds of spilling. *)
+
+let allocate strategy f liveness =
+  match strategy with
+  | Reuse_temporaries | Own_temporary_for_tailcall ->
+      first_round strategy f liveness
+  | Spill_everything ->
+      more_rounds strategy f (variables_of_function f) 1
+
+(* The types of the variables.
+
+   The validator of the allocation types the original function, and
+   it accepts a move into a stack slot only if the type that this
+   typing gives to the moved register is a subtype of the type of
+   the slot.  The allocator types the function after the splitting of
+   live ranges.  The two typings agree on every live range that
+   carries a type constraint.  They can differ on a live range whose
+   occurrences carry no constraint (moves, registers nested in the
+   address argument of a builtin): the typing after splitting gives it
+   the default type, while the typing of the original function gives
+   its register the type that the other live ranges of this register
+   require.  Such a live range keeps the register class of its type
+   after splitting, which fits its occurrences, and it receives
+   a type of this class that is a supertype of the type of its
+   original register, so that the validator accepts its stack slot. *)
+
+let compatible_type ty ty0 =
+  let suitable t = class_of_type t = class_of_type ty && subtype ty0 t in
+  if ty = ty0 then ty
+  else if suitable Tany64 then Tany64
+  else if suitable Tany32 then Tany32
+  else ty
+
+let types_of_variables f tyenv =
+  match RTLtyping.type_function f with
+  | Errors.Error msg ->
+      tyenv
+  | Errors.OK env ->
+      fun r ->
+        let ty = tyenv r in
+        match Splitting.source_of_reg r with
+        | None -> ty
+        | Some r0 -> compatible_type ty (env r0)
 
 let regalloc f =
+  if not !option_fregalloc then
+    Errors.Error
+      (Errors.msg "the register allocator is turned off (option -fno-regalloc)")
+  else begin
   init_trace();
   reset_temps();
   let f1 = Splitting.rename_function f in
@@ -1199,20 +1347,45 @@ let regalloc f =
   | Errors.Error msg ->
       Errors.Error(Errors.MSG "RTL code after splitting is ill-typed:" :: msg)
   | Errors.OK tyenv ->
-      let f2 = function_of_RTL_function f1 tyenv in
+      let f2 = function_of_RTL_function f1 (types_of_variables f tyenv) in
       let liveness = liveness_analysis f2 in
       let f3 = dead_code_elimination f2 liveness in
       if !option_dalloctrace then begin
         fprintf !pp "-------------- Initial XTL\n\n";
         PrintXTL.print_function !pp f3
       end;
-      try
-        Errors.OK(first_round f3 liveness)
-      with
-      | Timeout ->
-          Errors.Error(Errors.msg "spilling fails to converge")
-      | Type_error_at pc ->
-          Errors.Error [Errors.MSG "ill-typed XTL code at PC ";
-                        Errors.POS pc]
-      | Bad_LTL ->
-          Errors.Error(Errors.msg "bad LTL after spilling")
+      let rec attempt strategy =
+        try
+          Errors.OK(allocate strategy f3 liveness)
+        with
+        | Unspillable v ->
+            if !option_dalloctrace then
+              fprintf !pp "-------------- %a must be in a register and was spilled\n\n"
+                      PrintXTL.var v;
+            begin match strategy with
+            | Reuse_temporaries -> next Own_temporary_for_tailcall
+            | Own_temporary_for_tailcall -> next Spill_everything
+            | Spill_everything ->
+                Errors.Error(Errors.msg "no register is left for a temporary")
+            end
+        | Timeout ->
+            if !option_dalloctrace then
+              fprintf !pp "-------------- Too many rounds of spilling\n\n";
+            begin match strategy with
+            | Reuse_temporaries | Own_temporary_for_tailcall ->
+                next Spill_everything
+            | Spill_everything ->
+                Errors.Error(Errors.msg "spilling fails to converge")
+            end
+        | Type_error_at pc ->
+            Errors.Error [Errors.MSG "ill-typed XTL code at PC ";
+                          Errors.POS pc]
+        | Bad_LTL ->
+            Errors.Error(Errors.msg "bad LTL after spilling")
+      and next strategy =
+        if !option_dalloctrace then
+          fprintf !pp "-------------- Next spilling strategy: %s\n\n"
+                  (name_of_strategy strategy);
+        attempt strategy
+      in attempt Reuse_temporaries
+  end

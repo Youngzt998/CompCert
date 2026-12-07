@@ -15,6 +15,7 @@
 Require Import Coqlib Wfsimpl Maps Errors Integers Memory.
 Require Import AST Linking.
 Require Import Op Registers RTL.
+Require Import RTLsize.
 Require Import Inlining.
 
 (** ** Soundness of function environments. *)
@@ -382,7 +383,8 @@ Proof.
   generalize set_instr_other; intros A.
   intros. unfold expand_instr in H; destruct instr; eauto.
 (* call *)
-  destruct (can_inline fe s1). eauto.
+  destruct (can_inline fe s1) as [|id f P Q]. eauto.
+  destruct (call_test s0 f && stack_test_call ctx f); eauto.
   monadInv H. unfold inline_function in EQ. monadInv EQ.
   transitivity (s2.(st_code)!pc'). eauto.
   transitivity (s5.(st_code)!pc'). eapply add_moves_unchanged; eauto.
@@ -392,8 +394,10 @@ Proof.
     simpl. monadInv EQ1; simpl. auto.
   monadInv EQ; simpl. monadInv EQ1; simpl. auto.
 (* tailcall *)
-  destruct (can_inline fe s1).
+  destruct (can_inline fe s1) as [|id f P Q].
   destruct (retinfo ctx) as [[rpc rreg]|]; eauto.
+  destruct (tailcall_test ctx s0 f && stack_test_tail ctx f).
+  2: destruct (retinfo ctx) as [[rpc rreg]|]; eauto.
   monadInv H. unfold inline_tail_function in EQ. monadInv EQ.
   transitivity (s2.(st_code)!pc'). eauto.
   transitivity (s5.(st_code)!pc'). eapply add_moves_unchanged; eauto.
@@ -486,6 +490,9 @@ Proof.
   destruct (can_inline fe s1) as [|id f P Q].
   (* not inlined *)
   eapply tr_call; eauto.
+  (* in the environment *)
+  destruct (call_test s0 f && stack_test_call ctx f).
+  2: eapply tr_call; eauto.
   (* inlined *)
   subst s1.
   monadInv EXP. unfold inline_function in EQ; monadInv EQ.
@@ -517,6 +524,10 @@ Proof.
   eapply tr_tailcall_call; eauto.
   (* preserved *)
   eapply tr_tailcall; eauto.
+  (* in the environment *)
+  destruct (tailcall_test ctx s0 f && stack_test_tail ctx f).
+  2: destruct (retinfo ctx) as [[rpc rreg] | ] eqn:?;
+     [ eapply tr_tailcall_call; eauto | eapply tr_tailcall; eauto ].
   (* inlined *)
   subst s1.
   monadInv EXP. unfold inline_function in EQ; monadInv EQ.
@@ -698,20 +709,22 @@ Proof.
   intros. inv H0. econstructor; eauto. eapply fenv_compat_linkorder; eauto.
 Qed.
 
-Lemma transf_function_spec:
-  forall cunit f f',
-  transf_function (funenv_program cunit) f = OK f' ->
+(** The function built with an environment that is compatible with the
+  program. *)
+
+Lemma build_function_spec:
+  forall cunit fenv f f',
+  fenv_compat cunit fenv ->
+  build_function fenv f = OK f' ->
   tr_function cunit f f'.
 Proof.
-  intros. unfold transf_function in H.
-  set (fenv := funenv_program cunit) in *.
+  intros cunit fenv f f' COMPAT H. unfold build_function in H.
   destruct (expand_function fenv f initstate) as [ctx s i] eqn:?.
   destruct (zlt (st_stksize s) Ptrofs.max_unsigned); inv H.
   monadInv Heqr. set (ctx := initcontext x x0 (max_reg_function f) (fn_stacksize f)) in *.
 Opaque initstate.
   destruct INCR3. inversion EQ1. inversion EQ.
   apply tr_function_intro with fenv ctx; auto.
-  apply funenv_program_compat.
   eapply expand_cfg_spec with (fe := fenv); eauto.
     red; auto.
     unfold ctx; rewrite <- H1; rewrite <- H2; rewrite <- H3; simpl. extlia.
@@ -722,4 +735,64 @@ Opaque initstate.
   simpl. lia.
   simpl. split; auto. destruct INCR2. destruct INCR1. destruct INCR0. destruct INCR.
   simpl. change 0 with (st_stksize initstate). lia.
+Qed.
+
+(** ** The test of the size of the function built *)
+
+(** [transf_function] returns the function built with the environment
+  if this function is within the size budget, and the function built
+  with the empty environment otherwise. *)
+
+Lemma transf_function_inv:
+  forall fenv f f',
+  transf_function fenv f = OK f' ->
+  (build_function fenv f = OK f' /\ wf_size size_budget f')
+  \/ build_function (PTree.empty function) f = OK f'.
+Proof.
+  unfold transf_function; intros fenv f f' TF.
+  destruct (build_function fenv f) as [f1|] eqn:B; try discriminate.
+  destruct (wf_size_dec size_budget f1) eqn:T.
+- inv TF. left; split; auto. apply wf_size_dec_correct; auto.
+- right; auto.
+Qed.
+
+(** When the function built with the environment is within the size
+  budget, [transf_function] returns this function.  When no function
+  is built, [transf_function] fails with the same error. *)
+
+Lemma transf_function_within_budget:
+  forall fenv f f',
+  build_function fenv f = OK f' ->
+  wf_size size_budget f' ->
+  transf_function fenv f = OK f'.
+Proof.
+  unfold transf_function; intros fenv f f' B W. rewrite B.
+  apply wf_size_dec_correct in W. rewrite W. auto.
+Qed.
+
+Lemma transf_function_error:
+  forall fenv f e,
+  build_function fenv f = Error e ->
+  transf_function fenv f = Error e.
+Proof.
+  unfold transf_function; intros fenv f e B. rewrite B. auto.
+Qed.
+
+(** The empty environment is compatible with every program. *)
+
+Lemma fenv_compat_empty:
+  forall p, fenv_compat p (PTree.empty function).
+Proof.
+  intros; red; intros. rewrite PTree.gempty in H; discriminate.
+Qed.
+
+Lemma transf_function_spec:
+  forall cunit f f',
+  transf_function (funenv_program cunit) f = OK f' ->
+  tr_function cunit f f'.
+Proof.
+  intros cunit f f' TF.
+  destruct (transf_function_inv _ _ _ TF) as [[B W] | B].
+- eapply build_function_spec; eauto. apply funenv_program_compat.
+- eapply build_function_spec; eauto. apply fenv_compat_empty.
 Qed.

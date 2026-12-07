@@ -68,16 +68,19 @@ let basic_blocks f joins =
       visited := IntSet.add npc !visited;
       in_block [] max_int pc
     end
-  (* in_block: add pc to block and check successors *)
+  (* in_block: add pc to block and check successors.
+     A node without a block and a block without a terminator end the
+     block: the validation in [Linearize.enumerate] decides whether
+     the enumeration is used. *)
   and in_block blk minpc pc =
     let npc = P.to_int pc in
     let blk = pc :: blk in
     let minpc = min npc minpc in
     match PTree.get pc f.fn_code with
-    | None -> assert false
+    | None -> end_block blk minpc
     | Some b ->
        let rec do_instr_list = function
-       | [] -> assert false
+       | [] -> end_block blk minpc
        | Lbranch s :: _ -> next_in_block blk minpc s
        | Ltailcall (sig0, ros) :: _ -> end_block blk minpc
        | Lcond (cond, args, ifso, ifnot) :: _ ->
@@ -108,7 +111,13 @@ let flatten_blocks blks =
   in
     List.flatten (List.map snd (List.sort cmp_minpc blks))
 
-(* Build the enumeration *)
+(* Build the enumeration.  If the environment variable
+   COMPCERT_LINEARIZE_FALLBACK is set, the enumeration is empty, so
+   that [Linearize.enumerate] uses the enumeration computed in Coq.
+   This is for testing that enumeration. *)
+
+let force_fallback = Sys.getenv_opt "COMPCERT_LINEARIZE_FALLBACK" <> None
 
 let enumerate_aux f reach =
-  flatten_blocks (basic_blocks f (join_points f))
+  if force_fallback then []
+  else flatten_blocks (basic_blocks f (join_points f))

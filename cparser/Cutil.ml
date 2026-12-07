@@ -451,6 +451,28 @@ let rec equal_types env t1 t2 =
 let compatible_types mode env t1 t2 =
   match combine_types mode env t1 t2 with Some _ -> true | None -> false
 
+(* [complete_array_sizes env t1 t2] is the type [t1] where each array
+   type of unknown size takes the size of the array type that [t2] has
+   at the same position, if that array type has a size. *)
+
+let rec complete_array_sizes env t1 t2 =
+  match unroll env t1, unroll env t2 with
+  | TPtr(ty1, a1), TPtr(ty2, _) ->
+      TPtr(complete_array_sizes env ty1 ty2, a1)
+  | TArray(ty1, sz1, a1), TArray(ty2, sz2, _) ->
+      TArray(complete_array_sizes env ty1 ty2,
+             (if sz1 = None then sz2 else sz1), a1)
+  | TFun(ty1, params1, vararg1, a1), TFun(ty2, params2, _, _) ->
+      let params =
+        match params1, params2 with
+        | Some l1, Some l2 when List.length l1 = List.length l2 ->
+            let complete_param (id1, ty1) (_, ty2) =
+              (id1, complete_array_sizes env ty1 ty2) in
+            Some(List.map2 complete_param l1 l2)
+        | _, _ -> params1 in
+      TFun(complete_array_sizes env ty1 ty2, params, vararg1, a1)
+  | _, _ -> t1
+
 (* Natural alignment, in bytes *)
 
 let alignof_ikind = function

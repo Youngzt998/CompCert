@@ -19,6 +19,7 @@ Require Import Values Memory Builtins Events Globalenvs Smallstep.
 Require Import Switch Cminor Op CminorSel Cminortyping.
 Require Import SelectOp SelectDiv SplitLong SelectLong Selection.
 Require Import SelectOpproof SelectDivproof SplitLongproof SelectLongproof.
+Require Import SelectSwitchproof.
 
 Local Open Scope cminorsel_scope.
 Local Open Scope error_monad_scope.
@@ -1244,9 +1245,9 @@ Proof.
   apply (IHs kont). constructor; auto. auto.
 - (* switch *)
   destruct b.
-  destruct (validate_switch Int64.modulus n l (compile_switch Int64.modulus n l)); inv SE.
+  destruct (sel_switch_tree Int64.modulus n l); inv SE.
   simpl; auto.
-  destruct (validate_switch Int.modulus n l (compile_switch Int.modulus n l)); inv SE.
+  destruct (sel_switch_tree Int.modulus n l); inv SE.
   simpl; auto.
 - (* return *)
   destruct o; inv SE; simpl; auto.
@@ -1376,14 +1377,14 @@ Proof.
   inv H.
 - (* Sswitch *)
   inv H0; simpl in TS.
-+ set (ct := compile_switch Int.modulus default cases) in *.
-  destruct (validate_switch Int.modulus default cases ct) eqn:VALID; inv TS.
++ destruct (sel_switch_tree Int.modulus default cases) as [ct|] eqn:TREE; inv TS.
+  exploit sel_switch_tree_valid; eauto. intros VALID.
   exploit sel_expr_correct; eauto. intros [v' [A B]]. inv B.
   left; econstructor; split.
   apply plus_one; econstructor. eapply sel_switch_int_correct; eauto.
   eapply match_state with (kont := Sskip); eauto.
-+ set (ct := compile_switch Int64.modulus default cases) in *.
-  destruct (validate_switch Int64.modulus default cases ct) eqn:VALID; inv TS.
++ destruct (sel_switch_tree Int64.modulus default cases) as [ct|] eqn:TREE; inv TS.
+  exploit sel_switch_tree_valid; eauto. intros VALID.
   exploit sel_expr_correct; eauto. intros [v' [A B]]. inv B.
   left; econstructor; split.
   apply plus_one; econstructor. eapply sel_switch_long_correct; eauto.

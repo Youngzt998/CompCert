@@ -206,12 +206,19 @@ let annot_text preg_string sp_reg_name txt args =
   | Str.Delim "%%" ->
       "%"
   | Str.Delim s ->
-      let n = int_of_string (String.sub s 1 (String.length s - 1)) in
+      (* A number that is no machine integer and a number above the
+         count of arguments both raise [Failure]. *)
       try
+        let n = int_of_string (String.sub s 1 (String.length s - 1)) in
         annot_arg preg_string sp_reg_name (List.nth args (n-1))
       with Failure _ ->
         sprintf "<bad parameter %s>" s in
-  String.concat "" (List.map fragment (Str.full_split re_annot_param txt))
+  (* The fragments are appended to a buffer by an iteration that uses
+     constant stack space, whatever their number. *)
+  let buf = Buffer.create (String.length txt) in
+  List.iter (fun f -> Buffer.add_string buf (fragment f))
+            (Str.full_split re_annot_param txt);
+  Buffer.contents buf
 
 (* Printing of [EF_debug] info.  To be completed. *)
 

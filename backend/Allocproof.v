@@ -1693,23 +1693,86 @@ Qed.
 
 (** * Properties of the dataflow analysis *)
 
+(** A solution of the dataflow inequations for the block shapes [bsh]:
+  a map [an] from nodes to sets of equations such that the equations
+  at a node contain the equations that the transfer function of each
+  of its successors asks for.  The proof of semantic preservation
+  uses nothing else of the map. *)
+
+Definition solution (f: RTL.function) (env: regenv)
+                    (bsh: PTree.t block_shape) (an: PMap.t LEq.t) : Prop :=
+  forall pc bs s,
+  bsh!pc = Some bs ->
+  In s (successors_block_shape bs) ->
+  LEq.ge an!!pc (transfer f env bsh s an!!s).
+
+(** The result of the dataflow analysis is a solution. *)
+
+Lemma analyze_solution:
+  forall f env bsh an,
+  analyze f env bsh = Some an -> solution f env bsh an.
+Proof.
+  unfold analyze; intros; red; intros.
+  eapply DS.fixpoint_allnodes_solution; eauto.
+Qed.
+
+(** A set of equations that passes [check_invariant], taken at every
+  node, is a solution. *)
+
+Remark fold_andb_charact:
+  forall (A: Type) (g: positive -> A -> bool) (m: PTree.t A),
+  PTree.fold (fun ok pc x => ok && g pc x) m true = true ->
+  forall pc x, m!pc = Some x -> g pc x = true.
+Proof.
+  intros A g m FOLD pc x GET. rewrite PTree.fold_spec in FOLD.
+  assert (REC: forall l b,
+            fold_left (fun ok (px: positive * A) => ok && g (fst px) (snd px)) l b = true ->
+            b = true /\ forall px, In px l -> g (fst px) (snd px) = true).
+  { induction l as [ | a l IHl]; simpl; intros b F.
+    - split; [auto | intros px IN; contradiction].
+    - destruct (IHl _ F) as [E ALL]. apply andb_prop in E. destruct E as [E1 E2].
+      split; auto. intros px [EQ | IN]; subst; auto. }
+  destruct (REC _ _ FOLD) as [_ ALL].
+  apply (ALL (pc, x)). apply PTree.elements_correct; auto.
+Qed.
+
+Lemma check_invariant_solution:
+  forall f env bsh e,
+  check_invariant f env bsh e = true ->
+  solution f env bsh (PMap.init (OK e)).
+Proof.
+  unfold check_invariant; intros f env bsh e CHK; red; intros pc bs s BS IN.
+  assert (ALL: forall pc bs, bsh!pc = Some bs -> check_shape_invariant f env bsh e bs = true).
+  { exact (fold_andb_charact _ (fun pc bs => check_shape_invariant f env bsh e bs) bsh CHK). }
+  rewrite ! PMap.gi.
+  generalize (ALL _ _ BS). unfold check_shape_invariant; intros A.
+  apply andb_prop in A. destruct A as [_ SUCC].
+  rewrite forallb_forall in SUCC. generalize (SUCC _ IN). intros B.
+  destruct (bsh!s) as [bs'|] eqn:BS'; try discriminate.
+  generalize (ALL _ _ BS'). unfold check_shape_invariant; intros C.
+  apply andb_prop in C. destruct C as [TR _].
+  unfold transfer. rewrite BS'.
+  destruct (transfer_aux f env bs' e) as [e'|]; try discriminate.
+  simpl. apply EqSet.subset_2; auto.
+Qed.
+
 Lemma analyze_successors:
   forall f env bsh an pc bs s e,
-  analyze f env bsh = Some an ->
+  solution f env bsh an ->
   bsh!pc = Some bs ->
   In s (successors_block_shape bs) ->
   an!!pc = OK e ->
   exists e', transfer f env bsh s an!!s = OK e' /\ EqSet.Subset e' e.
 Proof.
-  unfold analyze; intros. exploit DS.fixpoint_allnodes_solution; eauto.
-  rewrite H2. unfold DS.L.ge. destruct (transfer f env bsh s an#s); intros.
+  intros. exploit H; eauto.
+  rewrite H2. unfold LEq.ge. destruct (transfer f env bsh s an#s); intros.
   exists e0; auto.
   contradiction.
 Qed.
 
 Lemma satisf_successors:
   forall f env bsh an pc bs s e rs ls,
-  analyze f env bsh = Some an ->
+  solution f env bsh an ->
   bsh!pc = Some bs ->
   In s (successors_block_shape bs) ->
   an!!pc = OK e ->
@@ -1726,7 +1789,7 @@ Inductive transf_function_spec (f: RTL.function) (tf: LTL.function) : Prop :=
   | transf_function_spec_intro:
       forall env an mv k e1 e2,
       wt_function f env ->
-      analyze f env (pair_codes f tf) = Some an ->
+      solution f env (pair_codes f tf) an ->
       (LTL.fn_code tf)!(LTL.fn_entrypoint tf) = Some(expand_moves mv (Lbranch (RTL.fn_entrypoint f) :: k)) ->
       wf_moves mv ->
       transfer f env (pair_codes f tf) (RTL.fn_entrypoint f) an!!(RTL.fn_entrypoint f) = OK e1 ->
@@ -1737,6 +1800,42 @@ Inductive transf_function_spec (f: RTL.function) (tf: LTL.function) : Prop :=
       RTL.fn_sig f = LTL.fn_sig tf ->
       transf_function_spec f tf.
 
+(** An LTL function that passes the check at the entry point with a
+  solution of the dataflow inequations satisfies the specification. *)
+
+Lemma check_entrypoints_inv:
+  forall f tf env an,
+  wt_function f env ->
+  solution f env (pair_codes f tf) an ->
+  check_entrypoints f tf env (pair_codes f tf) an = OK tt ->
+  transf_function_spec f tf.
+Proof.
+  intros f tf env an WT SOL CHK. monadInv CHK.
+  destruct (check_entrypoints_aux f tf env x) as [y|] eqn:?; try discriminate.
+  unfold check_entrypoints_aux, pair_entrypoints in Heqo. MonadInv.
+  exploit extract_moves_ext_sound; eauto. intros [A B]. subst b.
+  exploit check_succ_sound; eauto. intros [k EQ1]. subst b0.
+  econstructor; eauto. congruence.
+Qed.
+
+(** The two ways in which [transf_function] returns an LTL function. *)
+
+Lemma transf_function_fallback_inv:
+  forall f env m tf,
+  wt_function f env ->
+  transf_function_fallback f env m = OK tf ->
+  transf_function_spec f tf.
+Proof.
+  unfold transf_function_fallback; intros f env m tf WT TR.
+  destruct Allocationtarget.regalloc_fallback as [alloc|]; try discriminate.
+  destruct (alloc f env) as [tf' locs]. monadInv TR.
+  unfold check_function_invariant in EQ.
+  destruct (check_invariant f env (pair_codes f tf) (eqs_of_locs locs)) eqn:INV;
+  try discriminate.
+  destruct x. eapply check_entrypoints_inv; eauto.
+  apply check_invariant_solution; auto.
+Qed.
+
 Lemma transf_function_inv:
   forall f tf,
   transf_function f = OK tf ->
@@ -1744,16 +1843,16 @@ Lemma transf_function_inv:
 Proof.
   unfold transf_function; intros.
   destruct (type_function f) as [env|] eqn:TY; try discriminate.
-  destruct (regalloc f); try discriminate.
-  destruct (check_function f f0 env) as [] eqn:?; inv H.
-  unfold check_function in Heqr.
-  destruct (analyze f env (pair_codes f tf)) as [an|] eqn:?; try discriminate.
-  monadInv Heqr.
-  destruct (check_entrypoints_aux f tf env x) as [y|] eqn:?; try discriminate.
-  unfold check_entrypoints_aux, pair_entrypoints in Heqo0. MonadInv.
-  exploit extract_moves_ext_sound; eauto. intros [A B]. subst b.
-  exploit check_succ_sound; eauto. intros [k EQ1]. subst b0.
-  econstructor; eauto. eapply type_function_correct; eauto. congruence.
+  assert (WT: wt_function f env) by (eapply type_function_correct; eauto).
+  destruct (regalloc f) as [tf0|m0]; [ | eapply transf_function_fallback_inv; eauto].
+  destruct (check_function f tf0 env) as [[]|m1] eqn:CHK;
+  [ | eapply transf_function_fallback_inv; eauto].
+  destruct (Allocationtarget.check_wf tf0); [ | eapply transf_function_fallback_inv; eauto].
+  inv H.
+  unfold check_function in CHK.
+  destruct (analyze f env (pair_codes f tf)) as [an|] eqn:AN; try discriminate.
+  eapply check_entrypoints_inv; eauto.
+  apply analyze_solution; auto.
 Qed.
 
 Lemma invert_code:
@@ -1897,7 +1996,7 @@ Inductive match_stackframes: list RTL.stackframe -> list LTL.stackframe -> signa
       forall res f sp pc rs s tf bb ls ts sg an e env
         (STACKS: match_stackframes s ts (fn_sig tf))
         (FUN: transf_function f = OK tf)
-        (ANL: analyze f env (pair_codes f tf) = Some an)
+        (ANL: solution f env (pair_codes f tf) an)
         (EQ: transfer f env (pair_codes f tf) pc an!!pc = OK e)
         (WTF: wt_function f env)
         (WTRS: wt_regset env rs)
@@ -1920,7 +2019,7 @@ Inductive match_states: RTL.state -> LTL.state -> Prop :=
       forall s f sp pc rs m ts tf ls m' an e env
         (STACKS: match_stackframes s ts (fn_sig tf))
         (FUN: transf_function f = OK tf)
-        (ANL: analyze f env (pair_codes f tf) = Some an)
+        (ANL: solution f env (pair_codes f tf) an)
         (EQ: transfer f env (pair_codes f tf) pc an!!pc = OK e)
         (SAT: satisf rs ls e)
         (MEM: Mem.extends m m')

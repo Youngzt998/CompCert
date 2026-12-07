@@ -176,9 +176,27 @@ Definition transfer (f: function) (dm: defmap) (approx: PMap.t VA.t)
 
 Module DS := Backward_Dataflow_Solver(NA)(NodeSetBackward).
 
-Definition analyze (f: function) (dm: defmap) (approx: PMap.t VA.t): option (PMap.t NA.t) :=
-  DS.fixpoint f.(fn_code) successors_instr
-              (transfer f dm approx).
+(** If the solver returns no result, the analysis uses [na_all f]:
+  every register that occurs in an instruction of [f] has the need
+  [All], and every memory location is live.  This result satisfies
+  the dataflow inequations (lemma [na_all_solution] in [Deadcodeproof]). *)
+
+Definition instr_regs (i: instruction) : list reg :=
+  match instr_defs i with
+  | Some r => r :: instr_uses i
+  | None => instr_uses i
+  end.
+
+Definition ne_all (f: function) : NE.t :=
+  PTree.fold (fun ne pc i => add_needs_all (instr_regs i) ne) f.(fn_code) NE.bot.
+
+Definition na_all (f: function) : NA.t := (ne_all f, nmem_all).
+
+Definition analyze (f: function) (dm: defmap) (approx: PMap.t VA.t): PMap.t NA.t :=
+  match DS.fixpoint f.(fn_code) successors_instr (transfer f dm approx) with
+  | Some an => an
+  | None => PMap.init (na_all f)
+  end.
 
 (** * Part 2: the code transformation *)
 
@@ -234,18 +252,18 @@ Definition transf_instr (dm: defmap) (approx: PMap.t VA.t) (an: PMap.t NA.t)
       instr
   end.
 
+(** The transformation of a function always succeeds.  Its result has
+  the type [res function] so that [transf_program] has the type
+  [program -> res program], which the driver of the compiler expects. *)
+
 Definition transf_function (dm: defmap) (rm: romem) (f: function) : res function :=
   let approx := ValueAnalysis.analyze rm f in
-  match analyze f dm approx with
-  | Some an =>
-      OK {| fn_sig := f.(fn_sig);
-            fn_params := f.(fn_params);
-            fn_stacksize := f.(fn_stacksize);
-            fn_code := PTree.map (transf_instr dm approx an) f.(fn_code);
-            fn_entrypoint := f.(fn_entrypoint) |}
-  | None =>
-      Error (msg "Neededness analysis failed")
-  end.
+  let an := analyze f dm approx in
+  OK {| fn_sig := f.(fn_sig);
+        fn_params := f.(fn_params);
+        fn_stacksize := f.(fn_stacksize);
+        fn_code := PTree.map (transf_instr dm approx an) f.(fn_code);
+        fn_entrypoint := f.(fn_entrypoint) |}.
 
 Definition transf_fundef (dm: defmap) (rm: romem) (fd: fundef) : res fundef :=
   AST.transf_partial_fundef (transf_function dm rm) fd.
